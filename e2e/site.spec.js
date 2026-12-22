@@ -59,7 +59,7 @@ test('the game: five guesses, by keyboard, with the real figure after each', asy
   await page.goto('/');
   const slider = page.getByRole('slider', { name: 'הניחוש שלי' });
   for (let i = 1; i <= 5; i += 1) {
-    await expect(page.locator('.marks')).toHaveAttribute('aria-label', `סיבוב ${i} מתוך 5`);
+    await expect(page.locator('.rounds')).toHaveText(`תפקיד ${i} מתוך 5`);
     await expect(page.locator('.say.real')).toHaveCount(0);
     await slider.focus();
     await page.keyboard.press('ArrowRight');

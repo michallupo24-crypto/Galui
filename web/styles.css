@@ -32,8 +32,6 @@ button:disabled { cursor: default; opacity: .6; }
 .stack { display: flex; flex-direction: column; gap: 18px; }
 .head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
 h1 { font: 400 72px/1.02 var(--display); letter-spacing: -.015em; }
-/* The logo's vowel marks: a dot and a bar. */
-h1::after { content: ''; display: block; height: 13px; margin-top: 14px; background: radial-gradient(circle at calc(100% - 6.5px) 50%, var(--orange) 6px, transparent 6.6px), linear-gradient(var(--orange), var(--orange)) no-repeat calc(100% - 34px) 50% / 46px 12px; }
 .eyebrow { font-size: 15px; font-weight: 500; color: var(--muted); }
 .h2 { font: 400 26px/1.2 var(--display); }
 .h2 span { white-space: nowrap; }
@@ -288,13 +286,21 @@ a { color: inherit; }
 /* Home: the guessing game */
 .device.game { display: flex; flex-direction: column; gap: 26px; padding-block: 34px 38px; }
 .game .face { width: 104px; }
+.lead { font-size: 20px; color: var(--body); }
+.home .head { gap: 10px; }
+.rounds { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.rounds div { display: flex; gap: 6px; }
+.rounds i { width: 30px; height: 6px; border-radius: 3px; background: #54515a; transition: background .3s; }
+.rounds .on { background: var(--orange); }
+.source { padding-top: 10px; }
+.join { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px 40px; padding-top: 30px; }
+.join > div { flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; }
+.join h2 { font: 400 34px/1.15 var(--display); }
+.join p { font-size: 17px; text-wrap: pretty; }
+.join .small { font-size: 14px; }
+.join .btn { text-align: center; text-decoration: none; }
 .question { display: flex; align-items: center; gap: 24px; }
 .question h2 { font: 400 46px/1.12 var(--display); text-wrap: balance; }
-/* Progress in the logo's vowel marks: a bar for now, dots for the rest. */
-.marks { display: flex; gap: 9px; align-items: center; }
-.marks i { width: 11px; height: 11px; border-radius: 50%; background: #54515a; transition: width .3s; }
-.marks .past { background: var(--peach); }
-.marks .now { width: 40px; border-radius: 0; background: var(--orange); }
 .guess { --thumb: 44px; position: relative; height: 176px; margin: 0 4px; }
 .guess input { position: absolute; z-index: 3; inset: 0 0 auto; width: 100%; height: 112px; margin: 0; opacity: 0; cursor: grab; touch-action: pan-y; }
 .guess input:active { cursor: grabbing; }
@@ -324,33 +330,19 @@ a { color: inherit; }
 .results b { font: 400 20px var(--display); min-width: 84px; }
 .results .hit b { color: var(--orange); }
 
-.join { gap: 24px; padding: 32px 36px; }
-.join h2 { font: 400 34px/1.15 var(--display); }
-.steps { list-style: none; margin: 0; padding: 0; }
-.steps, .doors, .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; }
-.steps li { display: flex; gap: 16px; }
-.steps h3, .facts h2, .doors b { font: 400 20px/1.3 var(--display); }
-.steps p, .facts p { color: var(--body); font-size: 15px; text-wrap: pretty; }
-.step { flex: none; font: 400 40px/1 var(--display); color: #c8461d; }
-.doors { gap: 12px; }
-.doors a { background: var(--card); border-radius: var(--r-l); padding: 22px 26px; text-decoration: none; display: flex; flex-direction: column; gap: 2px; transition: background .2s, transform .2s var(--spring); }
-.doors a:hover { background: var(--orange); transform: translateY(-3px); }
-.doors span { font-size: 15px; color: var(--body); }
-.doors a:hover span { color: var(--ink); }
-.facts { padding: 18px 26px 0; }
 @media (max-width: 759px) {
-  .steps, .doors, .facts { grid-template-columns: 1fr; }
   .device.game { padding: 26px 22px 28px; gap: 20px; }
   .question { gap: 16px; }
   .question h2 { font-size: 30px; }
   .game .face { width: 72px; }
   .say { font-size: 32px; }
   .game .btn.accent { width: 100%; }
-  .join { padding: 24px 22px; }
+  .join { padding-top: 24px; }
   .join h2 { font-size: 28px; }
-  .facts { padding-inline: 8px; }
+  .join .btn { width: 100%; }
+  .lead { font-size: 17px; }
 }
 
 /* Things that lift on hover keep their old lower edge, or they would slip away from the pointer and flicker. */
-.btn, .chip, .key, .tile, .doors a { position: relative; }
-:is(.btn, .chip, .key, .tile, .doors a):hover::before { content: ''; position: absolute; inset: 0 0 -5px; }
+.btn, .chip, .key, .tile { position: relative; }
+:is(.btn, .chip, .key, .tile):hover::before { content: ''; position: absolute; inset: 0 0 -5px; }

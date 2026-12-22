@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { MIN_REPORTS } from '../shared/catalog.js';
 import { label, money, useCountUp } from './lib.js';
 import { OFFICIAL, officialScope, officialSource } from './official.js';
 import { Face } from './parts.jsx';
@@ -25,7 +24,7 @@ function verdict(r) {
 }
 
 /** Guess the median salary of five jobs. */
-function Game({ member, onContribute, say }) {
+function Game({ say }) {
   const [roles, setRoles] = useState(deal);
   const [done, setDone] = useState([]);
   const [guess, setGuess] = useState(START);
@@ -33,7 +32,7 @@ function Game({ member, onContribute, say }) {
 
   const round = shown ? done.length - 1 : done.length;
   const again = () => { setRoles(deal()); setDone([]); setGuess(START); setShown(false); };
-  if (round >= ROUNDS) return <Score results={done} again={again} member={member} onContribute={onContribute} say={say} />;
+  if (round >= ROUNDS) return <Score results={done} again={again} say={say} />;
 
   const role = roles[round];
   const real = OFFICIAL[role].med;
@@ -46,9 +45,9 @@ function Game({ member, onContribute, say }) {
 
   return (
     <form className="device game" onSubmit={submit}>
-      <div className="row between">
-        <div className="marks" role="img" aria-label={`סיבוב ${round + 1} מתוך ${ROUNDS}`}>{roles.map((r, i) => <i key={r} className={i === round ? 'now' : i < done.length ? 'past' : ''} />)}</div>
-        <span className="dim">חציון ברוטו לחודש, {SOURCE.year}</span>
+      <div className="rounds">
+        <span className="dim">תפקיד {round + 1} מתוך {ROUNDS}</span>
+        <div aria-hidden="true">{roles.map((r, i) => <i key={r} className={i <= round ? 'on' : ''} />)}</div>
       </div>
       <div className="question">
         <Face speaks look={at(guess) * 2 - 1} mood={!shown ? 'think' : isClose(last) ? 'happy' : 'wow'} />
@@ -75,7 +74,7 @@ function Game({ member, onContribute, say }) {
 
 const Answer = ({ value }) => { const n = useCountUp(value); return <b className="say real" role="status">{money(n)}</b>; };
 
-function Score({ results, again, member, onContribute, say }) {
+function Score({ results, again, say }) {
   const close = results.filter(isClose).length;
   const low = results.filter((r) => r.guess < r.real).length;
   const share = async () => {
@@ -92,45 +91,29 @@ function Score({ results, again, member, onContribute, say }) {
         {results.map((r) => <li key={r.role} className={isClose(r) ? 'hit' : ''}><span>{label('role', r.role)}</span><small>ניחשת <span dir="ltr">{money(r.guess)}</span></small><b dir="ltr">{money(r.real)}</b></li>)}
       </ul>
       <div className="row between">
-        <div className="row"><button type="button" className="link" onClick={again}>עוד סיבוב</button><button type="button" className="link" onClick={share}>העתקת התוצאה</button></div>
-        {!member && <button type="button" className="btn accent" onClick={onContribute}>ומה עם השכר שלי?</button>}
+        <button type="button" className="link" onClick={share}>העתקת התוצאה</button>
+        <button type="button" className="btn accent" onClick={again}>עוד סיבוב</button>
       </div>
     </section>
   );
 }
 
-const STEPS = [
-  ['ממלאים ארבעה אריחים', 'תפקיד, ותק, השכלה ושכר ברוטו. אזור רק אם רוצים.'],
-  ['מקבלים שם אקראי', 'בלי מייל ובלי טלפון. סיסמה, קודי שחזור, וזהו.'],
-  ['רואים את התמונה', 'איפה השכר שלך עומד, ומול אנשים עם ותק והשכלה דומים.'],
-];
-const FACTS = [
-  ['בלי שם, מייל או טלפון', 'שם המשתמש הוא שתי מילים אקראיות ומספר. לא מבקשים ולא שומרים שום פרט מזהה.'],
-  [`לפחות ${MIN_REPORTS} דיווחים`, 'מתחת לזה לא מוצג כלום. גם מעל זה מוצגים רק סיכומים וטווחי שכר, בלי הפרטים של אף מדווח.'],
-  ['מעוגל ומושהה', 'הסכומים מעוגלים, ודיווח חדש מתפרסם אחרי השהיה אקראית של יומיים עד שבוע.'],
-];
-
 export default function Home({ member, onContribute, link, say }) {
   return (
     <main className="page home">
-      <header className="head"><span className="eyebrow">שכר בישראל, מדווח אנונימית</span><h1>כמה מרוויחים?</h1></header>
-      <Game member={member} onContribute={onContribute} say={say} />
-      <p className="small muted source">התשובות: {officialSource(SOURCE)}, {SOURCE.year}. {officialScope(SOURCE)}.</p>
-      {!member && (
-        <section className="card join">
-          <div className="row between">
-            <h2>מוסיפים שכר, רואים שכר</h2>
-            <button type="button" className="btn accent" onClick={onContribute}>להוסיף את השכר שלי</button>
-          </div>
-          <ol className="steps">{STEPS.map(([t, d], i) => <li key={t}><span className="step" aria-hidden="true">{i + 1}</span><div><h3>{t}</h3><p>{d}</p></div></li>)}</ol>
-        </section>
-      )}
-      <nav className="doors" aria-label="המשך באתר">
-        <a {...link('/search')}><b>חיפוש תפקיד</b><span>חציון, טווחים והתפלגות מהדיווחים</span></a>
-        <a {...link('/roles')}><b>כל המקצועות</b><span>מהשכר הגבוה לנמוך, נתונים רשמיים</span></a>
-        <a {...link('/compare')}><b>השוואה</b><span>עד שלושה תפקידים זה מול זה</span></a>
-      </nav>
-      <section className="facts" aria-label="איך נשמרת האנונימיות">{FACTS.map(([t, d]) => <div key={t}><h2>{t}</h2><p>{d}</p></div>)}</section>
+      <header className="head"><h1>כמה מרוויחים?</h1><p className="lead">חמישה תפקידים, חמישה ניחושים. נראה כמה קרוב מגיעים.</p></header>
+      <div>
+        <Game say={say} />
+        <p className="small muted source">חציון ברוטו לחודש, {SOURCE.year}. {officialScope(SOURCE)}. מקור: {officialSource(SOURCE)}.</p>
+      </div>
+      <section className="join">
+        <div>
+          <h2>{member ? 'ומה מדווחים בגלוי?' : 'ומה עם השכר שלך?'}</h2>
+          <p>{member ? 'החציון, הטווחים וההתפלגות, לפי תפקיד, ותק, השכלה ואזור.' : 'מוסיפים אותו ורואים כמה מרוויחים אנשים עם אותו תפקיד, ותק והשכלה.'}</p>
+          {!member && <p className="small muted">בלי שם, מייל או טלפון. <a {...link('/privacy')}>איך נשמרת הפרטיות</a></p>}
+        </div>
+        {member ? <a className="btn primary" {...link('/search')}>לחיפוש שכר</a> : <button type="button" className="btn primary" onClick={onContribute}>להוסיף את השכר שלי</button>}
+      </section>
     </main>
   );
 }
