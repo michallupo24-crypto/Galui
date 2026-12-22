@@ -1,17 +1,21 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { DIMS, OPTIONS, ROLE_GROUPS } from '../shared/catalog.js';
 import { ALL_LABEL, DIM_LABEL, label, shortLabel } from './lib.js';
 
-const FACE_COLORS = [['#FF9F8A', '#8EC5FF'], ['#FFD45E', '#FF9F8A'], ['#7FDDB4', '#D7A6FF'], ['#8EC5FF', '#FFD45E']];
+const FACE_COLORS = [['#EE6136', '#FFD45E'], ['#FFD45E', '#7FDDB4'], ['#7FDDB4', '#8EC5FF'], ['#8EC5FF', '#EE6136']];
 
+/** A face in the logo's speech bubble, coloured by the handle. */
 export function Avatar({ handle, size = '', turns = 0 }) {
   let h = 0;
   for (const c of handle.replace(/[.\d]/g, '')) h = (h * 31 + c.charCodeAt(0)) | 0;
   const [a, b] = FACE_COLORS[Math.abs(h) % FACE_COLORS.length];
+  const id = useId();
   return (
-    <span className={`avatar ${size}`} aria-hidden="true" style={{ background: `linear-gradient(135deg, ${a} 50%, ${b} 50%)`, transform: `rotate(${turns * 360}deg)` }}>
-      <i /><i /><b />
-    </span>
+    <svg className={`avatar ${size}`} viewBox="0 0 72 66" aria-hidden="true" style={{ transform: `rotate(${turns * 360}deg)` }}>
+      <linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset=".5" stopColor={a} /><stop offset=".5" stopColor={b} /></linearGradient>
+      <path fill={`url(#${id})`} d="M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22v13L36 53H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z" />
+      <circle cx="26" cy="23" r="4.5" /><circle cx="46" cy="23" r="4.5" /><path d="M26 34h20a10 9 0 0 1-20 0Z" />
+    </svg>
   );
 }
 

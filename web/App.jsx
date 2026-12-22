@@ -7,7 +7,7 @@ import Privacy from './Privacy.jsx';
 import Roles from './Roles.jsx';
 import Search from './Search.jsx';
 import { api, clearStats, filterQuery, filtersFromUrl } from './lib.js';
-import logo from './logo.png';
+import Logo from './Logo.jsx';
 import { Alert, Avatar } from './parts.jsx';
 
 const NAV = [['/', 'חיפוש'], ['/roles', 'כל המקצועות'], ['/compare', 'השוואה'], ['/privacy', 'פרטיות']];
@@ -99,7 +99,7 @@ export default function App() {
     <div className="shell">
       {me.demo && <aside className="demo" aria-label="הודעה">גרסת הדגמה: הדיווחים כאן מומצאים ואינם שכר אמיתי.</aside>}
       <header className="top"><div className="bar">
-        <button type="button" className="logo" aria-label="גלוי, לדף הבית" onClick={() => go('/')}><img src={logo} alt="" /></button>
+        <button type="button" className="logo" aria-label="גלוי, לדף הבית" onClick={() => go('/')}><Logo /></button>
         {open && <nav className="nav" aria-label="ראשי">{NAV.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>}
         <div className="grow" />
         {open && !member && <button type="button" className="btn white" onClick={() => go('/login')}>כניסה</button>}
@@ -121,7 +121,7 @@ export default function App() {
 
       {open && (
         <footer className="foot"><div>
-          <strong>גלוי</strong>
+          <Logo className="on-dark" />
           <p>שכר בישראל, מדווח אנונימית. הדיווחים אינם מאומתים ואינם ייעוץ.</p>
           <nav aria-label="תחתון">{NAV.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>
           <span className="faces" aria-hidden="true">{['dag', 'zayit', 'tof', 'ner'].map((h) => <Avatar key={h} handle={h} />)}</span>
@@ -136,7 +136,7 @@ export default function App() {
   );
 }
 
-const BITS = ['coral', 'yellow', 'mint', 'sky', 'violet'];
+const BITS = ['orange', 'ink', 'yellow', 'orange', 'mint'];
 const Confetti = () => (
   <div className="confetti" aria-hidden="true">{Array.from({ length: 44 }, (_, i) => (
     <i key={i} style={{ left: `${(i * 37) % 100}%`, background: `var(--${BITS[i % 5]})`, borderRadius: i % 3 ? '50%' : '4px', animationDelay: `${(i * 53) % 700}ms` }} />

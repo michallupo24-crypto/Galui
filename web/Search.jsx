@@ -14,7 +14,7 @@ const STATS = {
 // Roles the landing page rotates through until someone picks one.
 const FEATURED = ['be', 'ns', 'mk', 'tc', 'ac', 'el', 'da', 'lw', 'sw', 'ce', 'cs', 'td'];
 const FACTS = [
-  ['בלי שם, מייל או טלפון', 'שם משתמש אקראי משתי מילים ומספר. לא מבקשים ולא שומרים שום פרט מזהה.', 'coral'],
+  ['בלי שם, מייל או טלפון', 'שם משתמש אקראי משתי מילים ומספר. לא מבקשים ולא שומרים שום פרט מזהה.', 'orange'],
   [`לפחות ${MIN_REPORTS} דיווחים`, 'מתחת לזה לא מוצג כלום. גם מעל זה מוצגים רק סיכומים וטווחי שכר, בלי הפרטים של אף מדווח.', 'yellow'],
   ['מעוגל ומושהה', 'הסכומים מעוגלים, ודיווח חדש מתפרסם אחרי השהיה אקראית של יומיים עד שבוע.', 'mint'],
 ];
@@ -60,7 +60,7 @@ export default function Search({ filters, setFilters, chosen, jobs, member, onCo
       </header>
       <Tiles values={filters} open={open} setOpen={(k) => { setOpen(k); setTouched(true); }} pick={pick} />
       <div className="toolbar">
-        {peers && <button type="button" className="btn yellow-soft" aria-pressed={!!amongPeers} onClick={() => { setOpen(null); setFilters(amongPeers ? { ...filters, sen: '', edu: '', reg: '' } : { ...filters, ...peers }); }}>{amongPeers ? '✓ ' : ''}אנשים כמוני</button>}
+        {peers && <button type="button" className="btn like-me" aria-pressed={!!amongPeers} onClick={() => { setOpen(null); setFilters(amongPeers ? { ...filters, sen: '', edu: '', reg: '' } : { ...filters, ...peers }); }}>{amongPeers ? '✓ ' : ''}אנשים כמוני</button>}
         <button type="button" className="btn white" onClick={() => onCompare(filters.role)}>השוואה לתפקיד אחר</button>
         {touched && <button type="button" className="btn white" onClick={share}>העתקת קישור</button>}
       </div>
@@ -95,13 +95,13 @@ function Teaser({ s, shown, pick, onContribute }) {
       <section className="device">
         <div className="readout">
           <div className="row"><span className="equals" aria-hidden="true">=</span><b>חציון</b>{s.enough && <span className="dim">{s.n} דיווחים</span>}</div>
-          <div className="big-number" dir="ltr">₪??,???</div>
+          <div className="big-number locked" dir="ltr">₪??,???</div>
           <span className="note">{s.enough ? 'מוסיפים שכר כדי לראות' : 'עדיין אין מספיק דיווחים כאן. השכר שלך מקרב אותנו לשם.'}</span>
         </div>
         <div className="cta">
           <h2>מוסיפים שכר, רואים שכר</h2>
           <p>מוסיפים את השכר שלכם, בלי שם, מייל או טלפון, והתמונה נפתחת.</p>
-          <button type="button" className="btn yellow" onClick={onContribute}>להוסיף את השכר שלי</button>
+          <button type="button" className="btn accent" onClick={onContribute}>להוסיף את השכר שלי</button>
           <span className="small dim">חינם · כ-2 דקות</span>
         </div>
       </section>
@@ -159,7 +159,7 @@ function Results({ s, shown, mine, pick, clear }) {
       <section className="device">
         <div className="readout">
           <div className="row"><span className="equals" aria-hidden="true">=</span><b>{name}</b>{!official && <span className="dim">{s.n} דיווחים</span>}</div>
-          <div className="big-number" dir="ltr">{rounded(value)}</div>
+          <div className="big-number" dir="ltr"><span>₪</span>{rounded(value).slice(1)}</div>
           <span className="note">{note}</span>
         </div>
         <div className="keys">

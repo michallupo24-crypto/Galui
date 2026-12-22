@@ -3,7 +3,7 @@ import { ROLES, ROLE_GROUPS } from '../shared/catalog.js';
 import { api, money } from './lib.js';
 import { OFFICIAL, officialSource } from './official.js';
 
-const COLORS = ['coral', 'yellow', 'mint', 'sky', 'violet', 'coral', 'mint'];
+const COLORS = ['orange', 'yellow', 'mint', 'sky', 'violet', 'yellow', 'orange'];
 const colorOf = (id) => `var(--${COLORS[ROLE_GROUPS.findIndex((g) => g.roles.some((r) => r.id === id))]})`;
 
 // The two sources count different people, so they are never ranked against each other.

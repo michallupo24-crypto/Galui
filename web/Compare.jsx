@@ -5,7 +5,7 @@ import { OFFICIAL } from './official.js';
 import { Alert, Tray } from './parts.jsx';
 
 const MAX = 3;
-const COLORS = ['coral', 'mint', 'sky'];
+const COLORS = ['orange', 'yellow', 'mint'];
 
 export default function Compare({ roles, setRoles, member, onContribute }) {
   const [sen, setSen] = useState('');
@@ -67,7 +67,7 @@ export default function Compare({ roles, setRoles, member, onContribute }) {
         {!roles.length && <section className="card"><p className="body">בוחרים שני תפקידים לפחות.</p></section>}
       </div>
       {sources.size > 1 && <p className="small muted">שימו לב: חלק מהנתונים הרשמיים כאן הם של כלל המשק כולל משרות חלקיות, וחלק של המגזר הציבורי במשרה מלאה. אי אפשר להשוות ביניהם ישירות.</p>}
-      {!member && <section className="device salary"><h2 className="h2">רוצים לראות את החציונים מהדיווחים?</h2><span className="note">מוסיפים את השכר שלכם, אנונימית, והכול נפתח.</span><button type="button" className="btn yellow" onClick={onContribute}>להוסיף את השכר שלי</button></section>}
+      {!member && <section className="device salary"><h2 className="h2">רוצים לראות את החציונים מהדיווחים?</h2><span className="note">מוסיפים את השכר שלכם, אנונימית, והכול נפתח.</span><button type="button" className="btn accent" onClick={onContribute}>להוסיף את השכר שלי</button></section>}
     </main>
   );
 }

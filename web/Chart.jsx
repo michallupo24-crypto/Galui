@@ -40,7 +40,7 @@ export default function Chart({ hist, q1, q3, marks = [], locked = false }) {
 
   const dots = stacks.flatMap((n, i) => {
     const value = h.start + (i + 0.5) * h.width;
-    const kind = locked ? (i > 4 && i < 12 ? 'mid' : '') : i === sel ? 'sel' : value >= q1 && value <= q3 ? 'mid' : '';
+    const kind = locked ? (i > 4 && i < 12 ? 'mid' : '') : value >= q1 && value <= q3 ? 'mid' : '';
     return Array.from({ length: n }, (_, k) => ({
       key: `${i}-${k}`, i, kind, x: pct(value), y: chartH / 2 + Math.ceil(k / 2) * (k % 2 ? -1 : 1) * step,
     }));
@@ -90,7 +90,7 @@ export default function Chart({ hist, q1, q3, marks = [], locked = false }) {
           {you && <span className="you-dot" style={{ left: `${you.x}%`, top: chartH / 2 }} />}
         </div>
         {placed.map((p) => (
-          <div key={p.label} className={`mark ${p.you ? 'you' : ''}`} style={{ left: `${p.lx}%`, top: top(p) }}><span dir="rtl">{p.label} <b dir="ltr">{p.text}</b></span><i /></div>
+          <div key={p.label} className={`mark ${p.you ? 'you' : ''} ${Math.abs(p.x - p.lx) > 0.5 ? 'aside' : ''}`} style={{ left: `${p.lx}%`, top: top(p) }}><span dir="rtl">{p.label} <b dir="ltr">{p.text}</b></span><i /></div>
         ))}
         {ticks.map((t) => <span key={t} className="tick" style={{ left: `${pct(t)}%`, top: topH + chartH + 8 }}>{compact(t)}</span>)}
       </div>
