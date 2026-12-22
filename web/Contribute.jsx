@@ -41,7 +41,7 @@ export default function Contribute({ mode, form, setForm, onNext, onBack }) {
       <Tiles reporting values={form} open={open} setOpen={setOpen} pick={pick} />
       <form className="stack" onSubmit={submit}>
         <section className="device salary">
-          <div className="row"><span className="equals" aria-hidden="true">=</span><b>השכר שלי, ברוטו</b></div>
+          <div className="row"><b>השכר שלי, ברוטו</b></div>
           <div className="amount" dir="ltr"><span>₪</span>
             <input inputMode="numeric" autoComplete="off" aria-label="שכר ברוטו" placeholder="0" value={form.salary ? amount.toLocaleString('he-IL') : ''} onChange={(e) => set({ salary: e.target.value.replace(/\D/g, '').slice(0, 7) })} /></div>
           <div className="segments dark">{[['month', 'לחודש'], ['year', 'לשנה'], ['hour', 'לשעה']].map(([v, l]) => <button type="button" key={v} aria-pressed={form.period === v} onClick={() => set({ period: v })}>{l}</button>)}</div>

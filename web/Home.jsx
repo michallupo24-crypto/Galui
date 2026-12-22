@@ -51,7 +51,7 @@ function Game({ member, onContribute, say }) {
         <span className="dim">חציון ברוטו לחודש, {SOURCE.year}</span>
       </div>
       <div className="question">
-        <Face look={at(guess) * 2 - 1} mood={!shown ? 'think' : isClose(last) ? 'happy' : 'wow'} />
+        <Face speaks look={at(guess) * 2 - 1} mood={!shown ? 'think' : isClose(last) ? 'happy' : 'wow'} />
         <div aria-live="polite">
           <span className="note">{shown ? label('role', role) : 'כמה מרוויחים בתפקיד'}</span>
           <h2>{shown ? verdict(last) : label('role', role)}</h2>
@@ -62,18 +62,18 @@ function Game({ member, onContribute, say }) {
         <div className="rail" />
         {!shown && <div className="ends" aria-hidden="true"><span>{money(MIN)}</span><span>{money(MAX)}</span></div>}
         {shown && <div className="miss" style={{ '--a': Math.min(at(guess), at(real)), '--b': Math.max(at(guess), at(real)) }} />}
-        <div className="say mine"><b>{money(guess)}</b></div>
-        {shown && <Answer key={role} value={real} />}
+        <i className="knob mine" /><b className="say mine">{money(guess)}</b>
+        {shown && <><i className="knob real" /><Answer key={role} value={real} /></>}
       </div>
       <div className="row between">
-        <span className="note">{shown ? <>הניחוש היה {off(last) < 0.005 ? 'מדויק' : <>{guess < real ? 'נמוך' : 'גבוה'} ב-<span dir="ltr">{money(Math.abs(guess - real))}</span></>}.</> : 'גוררים את הבועה הכתומה.'}</span>
+        <span className="note">{shown ? <>הניחוש היה {off(last) < 0.005 ? 'מדויק' : <>{guess < real ? 'נמוך' : 'גבוה'} ב-<span dir="ltr">{money(Math.abs(guess - real))}</span></>}.</> : 'גוררים את הנקודה הכתומה על הסרגל.'}</span>
         <button type="submit" className="btn accent">{!shown ? 'זה הניחוש שלי' : done.length === ROUNDS ? 'לתוצאה' : 'לתפקיד הבא'}</button>
       </div>
     </form>
   );
 }
 
-const Answer = ({ value }) => { const n = useCountUp(value); return <div className="say real" role="status"><b>{money(n)}</b></div>; };
+const Answer = ({ value }) => { const n = useCountUp(value); return <b className="say real" role="status">{money(n)}</b>; };
 
 function Score({ results, again, member, onContribute, say }) {
   const close = results.filter(isClose).length;
@@ -85,7 +85,7 @@ function Score({ results, again, member, onContribute, say }) {
   return (
     <section className="device game score" aria-label="התוצאה">
       <div className="question">
-        <Face mood={close >= 2 ? 'happy' : 'wow'} />
+        <Face speaks mood={close >= 2 ? 'happy' : 'wow'} />
         <div role="status"><span className="note">{low >= 4 ? 'רוב הניחושים היו נמוכים מהמציאות' : low <= 1 ? 'רוב הניחושים היו גבוהים מהמציאות' : 'לפעמים גבוה, לפעמים נמוך'}</span><h2>{close} מתוך {ROUNDS} ניחושים קרובים</h2></div>
       </div>
       <ul className="results">

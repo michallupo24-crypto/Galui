@@ -74,7 +74,7 @@ export default function Chart({ hist, q1, q3, marks }) {
     <>
       <div className="chart" dir="ltr" ref={ref} style={{ height: topH + chartH + 30 }}>
         <div className="axis" style={{ top: topH + chartH }} />
-        {placed.map((p) => <div key={p.label} className={`mark-line ${p.you ? 'you' : ''}`} style={{ left: `${p.x}%`, top: top(p) + 31, height: topH - top(p) - 31 + chartH }} />)}
+        {placed.map((p) => <div key={p.label} className={`mark-line ${p.you ? 'you' : ''}`} style={{ left: `${p.x}%`, top: top(p) + 26, height: topH - top(p) - 26 + chartH }} />)}
         <div className="dots" style={{ top: topH, height: chartH }} role="group" aria-label="דיווחים לפי טווח שכר. חיצים לצדדים עוברים בין הטווחים." onKeyDown={move}>
           {h.counts.map((c, i) => (
             <button key={`b${i}`} type="button" className="bin" data-bin={i} aria-pressed={i === sel} tabIndex={i === (sel ?? 0) ? 0 : -1} aria-label={`${range(h, i)}: ${reports(c)}`} title={`${range(h, i)} · ${reports(c)}`}
@@ -87,7 +87,7 @@ export default function Chart({ hist, q1, q3, marks }) {
           {you && <span className="you-dot" style={{ left: `${you.x}%`, top: chartH / 2 }} />}
         </div>
         {placed.map((p) => (
-          <div key={p.label} className={`mark ${p.you ? 'you' : ''} ${Math.abs(p.x - p.lx) > 0.5 ? 'aside' : ''}`} style={{ left: `${p.lx}%`, top: top(p) }}><span dir="rtl">{p.label} <b dir="ltr">{p.text}</b></span><i /></div>
+          <div key={p.label} className={`mark ${p.you ? 'you' : ''}`} style={{ left: `${p.lx}%`, top: top(p) }}><span dir="rtl">{p.label} <b dir="ltr">{p.text}</b></span></div>
         ))}
         {ticks.map((t) => <span key={t} className="tick" style={{ left: `${pct(t)}%`, top: topH + chartH + 8 }}>{compact(t)}</span>)}
       </div>

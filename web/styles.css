@@ -88,17 +88,9 @@ h1::after { content: ''; display: block; height: 13px; margin-top: 14px; backgro
 .chip { border-radius: var(--r-s); padding: 10px 16px; font-size: 15px; font-weight: 600; background: var(--soft); transition: transform .2s var(--spring); }
 .chip[aria-pressed=true] { background: var(--ink); color: var(--card); }
 
-/* Speech bubbles, with the logo's tail: straight on the right, slanted on the left. */
-.device, .toast, .mark i, .equals, .step, .nav a[aria-current=page] { --tail: polygon(0 0, 100% 0, 100% 100%); }
-.device::after, .toast::after, .equals::after, .step::after, .nav a[aria-current=page]::after { content: ''; position: absolute; top: calc(100% - 1px); right: var(--at); width: var(--w); height: calc(var(--w) * .88); background: inherit; clip-path: var(--tail); }
-.device { --at: 76px; --w: 50px; position: relative; margin-bottom: 40px; }
-.toast { --at: 40px; --w: 18px; }
-.equals, .step { --at: 11px; --w: 12px; position: relative; }
-.nav a[aria-current=page] { --at: 16px; --w: 11px; position: relative; }
-.device { background: var(--ink); color: var(--card); border-radius: 60px; padding: 38px 40px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 28px; }
+.device { background: var(--ink); color: var(--card); border-radius: var(--r-l); padding: 36px 40px; margin-bottom: 6px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 28px; }
 .device.salary { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 .readout { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; container-type: inline-size; }
-.equals { flex: none; width: 48px; height: 42px; border-radius: var(--r-m); background: var(--orange); color: var(--ink); display: grid; place-items: center; font: 400 28px/1 var(--display); }
 .big-number { font: 400 min(120px, 20cqi)/1 var(--display); letter-spacing: -.02em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .big-number.locked, .big-number > span { color: var(--orange); }
 .cta { background: var(--key); border-radius: var(--r-l); padding: 22px 24px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; }
@@ -145,10 +137,7 @@ a { color: inherit; }
 .mark { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left .6s; }
 .mark span { background: var(--ink); color: var(--card); border-radius: var(--r-s); padding: 4px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; line-height: 1.4; }
 .mark span b { padding: 0; font-weight: 700; }
-.mark i { width: 13px; height: 11px; margin-top: -1px; background: var(--ink); clip-path: var(--tail); transform: translateX(-5.5px); }
 .mark.you span, .mark-line.you { background: var(--orange); color: var(--ink); }
-.mark.you i { background: var(--orange); }
-.mark.aside i { visibility: hidden; }
 .tick { position: absolute; transform: translateX(-50%); font-size: 12px; font-weight: 500; color: var(--muted); }
 
 .list { display: flex; flex-direction: column; }
@@ -188,7 +177,7 @@ a { color: inherit; }
 .drawer-body { padding: 22px; display: flex; flex-direction: column; gap: 16px; min-height: 100%; }
 .drawer .card { padding: 16px 18px; border-radius: var(--r-l); gap: 8px; }
 .drawer-links { padding-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.toast { position: fixed; margin-bottom: 14px; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 12; background: var(--ink); color: var(--card); border-radius: var(--r-l); padding: 14px 26px; font-weight: 600; max-width: 90%; text-align: center; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 12; background: var(--ink); color: var(--card); border-radius: var(--r-l); padding: 14px 26px; font-weight: 600; max-width: 90%; text-align: center; }
 
 @media (max-width: 999px) {
   h1 { font-size: 56px; }
@@ -203,7 +192,7 @@ a { color: inherit; }
   .h2 { font-size: 21px; }
   .tile-value { font-size: 18px; }
   .tray { padding: 16px; }
-  .device { grid-template-columns: 1fr; padding: 24px 20px; border-radius: 42px; --at: 54px; --w: 38px; margin-bottom: 30px; }
+  .device { grid-template-columns: 1fr; padding: 24px 20px; }
   .device .cta { padding: 18px; }
   .key { height: 52px; }
   .amount input { font-size: 48px; }
@@ -222,7 +211,7 @@ a { color: inherit; }
 .nav a, .foot a { color: inherit; text-decoration: none; font-weight: 600; font-size: 15px; }
 .nav a { padding: 8px 12px; border-radius: var(--r-s); white-space: nowrap; }
 .nav a:hover { background: rgb(23 22 27 / .06); }
-.nav a[aria-current=page] { background: var(--ink); color: var(--card); }
+.nav a[aria-current=page] { box-shadow: inset 0 -4px var(--orange); border-radius: 0; }
 .foot { background: var(--ink); color: var(--card); margin-top: 40px; }
 .foot > div { max-width: 1120px; margin: 0 auto; padding: 36px var(--pad); display: flex; align-items: center; gap: 16px 28px; flex-wrap: wrap; }
 .foot .logo-art { height: 92px; }
@@ -314,18 +303,18 @@ a { color: inherit; }
 .guess input::-moz-range-thumb { width: var(--thumb); height: 112px; }
 .guess .rail, .guess .miss { position: absolute; top: 88px; height: 12px; }
 .guess .rail { inset-inline: 0; background: #3b3940; }
-.guess .ends { position: absolute; top: 110px; inset-inline: 0; display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
+.guess .ends { position: absolute; top: 122px; inset-inline: 0; display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
 .guess .miss { background: var(--peach); left: calc(var(--thumb) / 2 + var(--a) * (100% - var(--thumb))); width: calc((var(--b) - var(--a)) * (100% - var(--thumb))); transform-origin: center; animation: grow .7s .1s ease-out backwards; }
-/* The bubble slides under its own tail, so it never leaves the card. */
-.say { --f: calc(.2 + .62 * var(--at-p)); position: absolute; left: calc(var(--thumb) / 2 + var(--at-p) * (100% - var(--thumb))); transform: translateX(calc(var(--f) * -100%)); padding: 8px 20px; border-radius: 24px; font: 400 32px/1.25 var(--display); white-space: nowrap; }
-.say b { font-weight: 400; }
-.say::after { content: ''; position: absolute; right: calc((1 - var(--f)) * 100%); width: 22px; height: 20px; background: inherit; }
-.say.mine { --at-p: var(--p); top: 10px; background: var(--orange); color: var(--ink); }
-.say.mine::after { top: calc(100% - 1px); clip-path: polygon(0 0, 100% 0, 100% 100%); }
-.say.real { --at-p: var(--r); top: 122px; background: var(--paper); color: var(--ink); animation: rise .4s ease-out; animation-name: pop; }
-.say.real::after { bottom: calc(100% - 1px); clip-path: polygon(0 100%, 100% 100%, 100% 0); }
+/* The number shifts against its knob, so it never leaves the card. */
+.say { --f: calc(.2 + .6 * var(--at-p)); position: absolute; left: calc(var(--thumb) / 2 + var(--at-p) * (100% - var(--thumb))); transform: translateX(calc(var(--f) * -100%)); font: 400 40px/1 var(--display); white-space: nowrap; }
+.say.mine { --at-p: var(--p); top: 24px; color: var(--orange); }
+.say.real { --at-p: var(--r); top: 126px; color: var(--card); animation: pop .4s ease-out; }
+.knob { position: absolute; z-index: 2; top: 94px; width: 34px; height: 34px; border-radius: 50%; transform: translate(-50%, -50%); left: calc(var(--thumb) / 2 + var(--at-p) * (100% - var(--thumb))); }
+.knob.mine { --at-p: var(--p); background: var(--orange); }
+.knob.real { --at-p: var(--r); background: var(--card); animation: pop .4s ease-out; }
+.guess input:hover:not(:disabled) ~ .knob.mine { width: 40px; height: 40px; }
+.guess input:focus-visible ~ .knob.mine { outline: 3px solid var(--card); outline-offset: 3px; }
 @keyframes pop { from { opacity: 0; } }
-.guess input:focus-visible ~ .mine { outline: 3px solid var(--card); outline-offset: 3px; }
 
 .game .link { color: var(--card); }
 .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -342,7 +331,7 @@ a { color: inherit; }
 .steps li { display: flex; gap: 16px; }
 .steps h3, .facts h2, .doors b { font: 400 20px/1.3 var(--display); }
 .steps p, .facts p { color: var(--body); font-size: 15px; text-wrap: pretty; }
-.step { flex: none; width: 48px; height: 42px; border-radius: 17px; display: grid; place-items: center; font: 400 21px/1 var(--display); background: var(--ink); color: var(--orange); }
+.step { flex: none; font: 400 40px/1 var(--display); color: #c8461d; }
 .doors { gap: 12px; }
 .doors a { background: var(--card); border-radius: var(--r-l); padding: 22px 26px; text-decoration: none; display: flex; flex-direction: column; gap: 2px; transition: background .2s, transform .2s var(--spring); }
 .doors a:hover { background: var(--orange); transform: translateY(-3px); }
@@ -355,7 +344,7 @@ a { color: inherit; }
   .question { gap: 16px; }
   .question h2 { font-size: 30px; }
   .game .face { width: 72px; }
-  .say { font-size: 26px; }
+  .say { font-size: 32px; }
   .game .btn.accent { width: 100%; }
   .join { padding: 24px 22px; }
   .join h2 { font-size: 28px; }

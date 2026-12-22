@@ -67,7 +67,7 @@ function Teaser({ s, shown, pick, onContribute }) {
     <>
       <section className="device">
         <div className="readout">
-          <div className="row"><span className="equals" aria-hidden="true">=</span><b>חציון</b>{s.enough && <span className="dim">{s.n} דיווחים</span>}</div>
+          <div className="row"><b>חציון</b>{s.enough && <span className="dim">{s.n} דיווחים</span>}</div>
           <div className="big-number locked" dir="ltr">₪??,???</div>
           <span className="note">{s.enough ? 'מוסיפים שכר כדי לראות' : 'עדיין אין מספיק דיווחים כאן. השכר שלך מקרב אותנו לשם.'}</span>
         </div>
@@ -126,7 +126,7 @@ function Results({ s, shown, mine, pick, clear }) {
     <>
       <section className="device">
         <div className="readout">
-          <div className="row"><span className="equals" aria-hidden="true">=</span><b>{name}</b>{!official && <span className="dim">{s.n} דיווחים</span>}</div>
+          <div className="row"><b>{name}</b>{!official && <span className="dim">{s.n} דיווחים</span>}</div>
           <div className="big-number" dir="ltr"><span>₪</span>{rounded(value).slice(1)}</div>
           <span className="note">{note}</span>
         </div>

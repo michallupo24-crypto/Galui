@@ -5,13 +5,14 @@ import { ALL_LABEL, DIM_LABEL, label, shortLabel } from './lib.js';
 // Body and features: only the logo's own colours.
 const FACES = [['#EE6136', '#17161B'], ['#17161B', '#EE6136'], ['#F7C3AE', '#17161B'], ['#DDD3C0', '#17161B']];
 const BUBBLE = 'M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22v13L36 53H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z';
+const PLAIN = 'M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z';
 const MOUTHS = { happy: 'M26 34h20a10 9 0 0 1-20 0Z', think: 'M28 36h16v5H28Z', wow: 'M36 32a5.5 6 0 1 1 0 12 5.5 6 0 0 1 0-12Z' };
 
-/** The logo's speech bubble with a face. `look` (-1 to 1) turns the eyes. */
-export function Face({ colors = FACES[0], mood = 'happy', look = 0, className = '', style }) {
+/** A face. `look` (-1 to 1) turns the eyes. Only one that speaks gets the logo's speech bubble. */
+export function Face({ speaks = false, colors = FACES[0], mood = 'happy', look = 0, className = '', style }) {
   return (
-    <svg className={`face ${className}`} viewBox="0 0 72 66" aria-hidden="true" style={style}>
-      <path fill={colors[0]} d={BUBBLE} />
+    <svg className={`face ${className}`} viewBox={speaks ? '0 0 72 66' : '0 0 72 53'} aria-hidden="true" style={style}>
+      <path fill={colors[0]} d={speaks ? BUBBLE : PLAIN} />
       <g fill={colors[1]}><g className="eyes" style={{ transform: `translateX(${look * 7}px)` }}><circle cx="26" cy="22" r="4.8" /><circle cx="46" cy="22" r="4.8" /></g><path d={MOUTHS[mood]} /></g>
     </svg>
   );
