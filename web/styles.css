@@ -80,6 +80,8 @@ h1 { font: 600 68px/1.02 var(--display); letter-spacing: -.01em; }
 .t-role { background: #ffe3db; } .t-sen { background: #fff1c7; } .t-edu { background: #d6f4e6; } .t-reg { background: #dcebff; }
 .tray-title { font: 600 21px/1.3 var(--display); }
 .tray-search { border: 0; border-radius: 14px; padding: 12px 16px; background: var(--card); }
+.role-groups { display: flex; flex-direction: column; gap: 14px; max-height: 46vh; overflow-y: auto; padding: 4px; margin: -4px; }
+.role-groups h3 { font-size: 13px; font-weight: 600; color: var(--body); padding-bottom: 6px; }
 .chip { border-radius: 14px; padding: 10px 16px; font-size: 15px; font-weight: 600; background: var(--card); box-shadow: 0 2px 0 rgb(27 26 34 / .08); transition: transform .2s var(--spring); }
 .chip[aria-pressed=true] { background: var(--ink); color: var(--card); }
 
@@ -94,6 +96,8 @@ h1 { font: 600 68px/1.02 var(--display); letter-spacing: -.01em; }
 .keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: center; }
 .key { height: 60px; border-radius: 18px; background: var(--key); color: var(--card); font-size: 15px; font-weight: 600; transition: transform .2s var(--spring), background .15s; }
 .key[aria-pressed=true] { background: var(--yellow); color: var(--ink); transform: translateY(-3px); }
+.key.sky { grid-column: 1 / -1; height: 48px; }
+.key.sky[aria-pressed=true] { background: var(--sky); }
 .key.reset { grid-column: 1 / -1; height: 40px; background: none; color: var(--dim); }
 .amount { width: 100%; display: flex; align-items: baseline; gap: 10px; border-bottom: 2px solid #55525f; padding-bottom: 6px; font-family: var(--display); font-weight: 500; }
 .amount:focus-within { border-color: var(--yellow); }
@@ -114,6 +118,8 @@ h1 { font: 600 68px/1.02 var(--display); letter-spacing: -.01em; }
 .pill { background: var(--yellow); border-radius: 99px; padding: 7px 16px; font-weight: 600; font-size: 15px; }
 .tag { background: var(--coral); color: var(--ink); border-radius: 12px; padding: 3px 10px; font: 600 17px/1.5 var(--display); }
 .tag.big { font-size: 22px; border-radius: 14px; padding: 4px 14px; }
+.official .tag { background: var(--sky); }
+a { color: inherit; }
 .picked { background: var(--ink); color: var(--card); border-radius: 22px; padding: 14px 18px; display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; }
 
 .chart { position: relative; user-select: none; }

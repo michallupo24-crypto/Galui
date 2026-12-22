@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { DIMS, MIN_REPORTS, ROLES } from '../shared/catalog.js';
+import { DIMS, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
 import { DIM_LABEL, api, label, money, rounded, shortLabel, useCountUp, useInterval } from './lib.js';
+import { OFFICIAL } from './official.js';
 import { Alert, Tiles } from './parts.jsx';
 
 const STATS = {
@@ -10,6 +11,8 @@ const STATS = {
   avg: ['ממוצע', () => 'סך כל הדיווחים חלקי מספרם'],
   high: ['חמישית גבוהה', (n) => `ממוצע ${Math.max(3, Math.round(n / 5))} הדיווחים הגבוהים`],
 };
+// Roles the landing page rotates through until someone picks one.
+const FEATURED = ['be', 'ns', 'mk', 'tc', 'ac', 'el', 'da', 'lw', 'sw', 'ce', 'cs', 'td'];
 const FACTS = [
   ['בלי שם, מייל או טלפון', 'שם משתמש אקראי משתי מילים ומספר. לא מבקשים ולא שומרים שום פרט מזהה.', 'coral'],
   [`לפחות ${MIN_REPORTS} דיווחים`, 'מתחת לזה לא מוצג כלום. גם מעל זה מוצגים רק סיכומים וטווחי שכר, בלי הפרטים של אף מדווח.', 'yellow'],
@@ -25,8 +28,8 @@ export default function Search({ filters, setFilters, jobs, member, onContribute
   const cache = useRef(new Map());
 
   useInterval(() => {
-    const i = ROLES.findIndex((r) => r.id === filters.role);
-    setFilters({ ...filters, role: ROLES[(i + 1) % ROLES.length].id });
+    const i = FEATURED.indexOf(filters.role);
+    setFilters({ ...filters, role: FEATURED[(i + 1) % FEATURED.length] });
   }, 2800, !member && !touched && !open);
 
   useEffect(() => {
@@ -59,6 +62,7 @@ export default function Search({ filters, setFilters, jobs, member, onContribute
       {!err && s?.enough && !s.locked && <Results s={s} shown={shown} mine={mine} pick={pick} clear={clear} />}
       {!err && s && !member && <Teaser s={s} shown={shown} pick={pick} onContribute={onContribute} />}
       {!err && s && !s.enough && member && <TooFew shown={shown} pick={pick} mine={mine} />}
+      {!err && s && <Official role={shown.role} />}
       {!member && (
         <div className="facts">{FACTS.map(([t, d, c]) => <div key={c} className={`fact ${c}`}><h2>{t}</h2><p>{d}</p></div>)}</div>
       )}
@@ -92,6 +96,24 @@ function Teaser({ s, shown, pick, onContribute }) {
   );
 }
 
+const officialSource = (o) => (o.src === 'cbs' ? 'הלמ"ס, כפי שצוטט באתר NETO' : 'משרד האוצר');
+const officialScope = (o) => (o.src === 'cbs' ? 'שכירים בני 25 ומעלה בכל המשק, כולל משרות חלקיות' : `${o.body}, בחישוב למשרה מלאה`);
+
+/** Public figures, so visitors see them too. Kept apart from the reports: a different population and year. */
+function Official({ role }) {
+  const o = OFFICIAL[role];
+  if (!o) return null;
+  return (
+    <section className="card official">
+      <div className="row between">
+        <div><h2 className="h2">ומה אומרים הנתונים הרשמיים?</h2><span className="small muted">{o.title} · {o.year}</span></div>
+        <div className="row">{[['חציון', o.med], ['ממוצע', o.avg]].map(([l, v]) => v && <span key={l} className="tag big">{l} <span dir="ltr">{money(v)}</span></span>)}</div>
+      </div>
+      <p className="small muted">ברוטו לחודש. {officialScope(o)}. מקור: {officialSource(o)} (<a href={o.url} target="_blank" rel="noreferrer">קישור</a>). הנתון לא מעורבב בדיווחים, ולא מושפע מהסינון.</p>
+    </section>
+  );
+}
+
 function TooFew({ shown, pick, mine }) {
   const active = DIMS.filter((d) => shown[d]);
   return (
@@ -106,20 +128,27 @@ function TooFew({ shown, pick, mine }) {
 
 function Results({ s, shown, mine, pick, clear }) {
   const [stat, setStat] = useState('med');
-  const value = useCountUp(s[stat]);
-  const [name, note] = STATS[stat];
-  const marks = [{ value: s[stat], label: name, text: money(s[stat]) }];
+  const o = OFFICIAL[shown.role];
+  const official = stat === 'off' && o;
+  const key = STATS[stat] ? stat : 'med';
+  const target = official ? o.med ?? o.avg : s[key];
+  const value = useCountUp(target);
+  const officialName = o && (o.med ? 'חציון רשמי' : 'ממוצע רשמי');
+  const name = official ? officialName : STATS[key][0];
+  const note = official ? `${o.title}, ${o.year} · ${officialScope(o)}` : STATS[key][1](s.n);
+  const marks = [{ value: target, label: name, text: rounded(target) }];
   if (mine) marks.push({ value: mine.monthly, label: 'השכר שלי', text: rounded(mine.monthly), you: true });
   return (
     <>
       <section className="device">
         <div className="readout">
-          <div className="row"><span className="equals" aria-hidden="true">=</span><b>{name}</b><span className="dim">{s.n} דיווחים</span></div>
+          <div className="row"><span className="equals" aria-hidden="true">=</span><b>{name}</b>{!official && <span className="dim">{s.n} דיווחים</span>}</div>
           <div className="big-number" dir="ltr">{rounded(value)}</div>
-          <span className="note">{note(s.n)}</span>
+          <span className="note">{note}</span>
         </div>
         <div className="keys">
-          {Object.entries(STATS).map(([k, [l]]) => <button type="button" key={k} className="key" aria-pressed={stat === k} onClick={() => setStat(k)}>{l}</button>)}
+          {Object.entries(STATS).map(([k, [l]]) => <button type="button" key={k} className="key" aria-pressed={!official && key === k} onClick={() => setStat(k)}>{l}</button>)}
+          {o && <button type="button" className="key sky" aria-pressed={!!official} onClick={() => setStat('off')}>{officialName}</button>}
           <button type="button" className="key reset" onClick={clear}>איפוס סינון</button>
         </div>
       </section>

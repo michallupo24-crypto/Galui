@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DIMS, OPTIONS } from '../shared/catalog.js';
+import { DIMS, OPTIONS, ROLE_GROUPS } from '../shared/catalog.js';
 import { ALL_LABEL, DIM_LABEL, label, shortLabel } from './lib.js';
 
 const FACE_COLORS = [['#FF9F8A', '#8EC5FF'], ['#FFD45E', '#FF9F8A'], ['#7FDDB4', '#D7A6FF'], ['#8EC5FF', '#FFD45E']];
@@ -45,19 +45,24 @@ export function Tiles({ values, open, setOpen, pick, reporting = false }) {
 
 function Tray({ dim, value, reporting, close, pick }) {
   const [q, setQ] = useState('');
+  const found = (o) => o.l.toLowerCase().includes(q.trim().toLowerCase());
+  const chip = (o) => <button type="button" key={o.id} className="chip" aria-pressed={value === o.id} onClick={() => pick(o.id)}>{o.l}</button>;
+  const groups = ROLE_GROUPS.map((x) => ({ ...x, roles: x.roles.filter(found) })).filter((x) => x.roles.length);
   const options = [
-    ...(!reporting && dim !== 'role' ? [{ id: '', l: ALL_LABEL[dim] }] : []),
-    ...OPTIONS[dim].filter((o) => o.l.toLowerCase().includes(q.trim().toLowerCase())),
+    ...(!reporting ? [{ id: '', l: ALL_LABEL[dim] }] : []),
+    ...OPTIONS[dim],
     ...(reporting && dim === 'reg' ? [{ id: '-', l: 'לא רוצה לציין' }] : []),
   ];
   return (
     <section className={`tray t-${dim}`} aria-label={`בוחרים ${DIM_LABEL[dim]}`}>
       <div className="row between"><h2 className="tray-title">בוחרים {DIM_LABEL[dim]}</h2><button type="button" className="round" aria-label="סגירה" onClick={close}>✕</button></div>
       {dim === 'role' && <input className="tray-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד" />}
-      <div className="wrap">
-        {options.map((o) => <button type="button" key={o.id} className="chip" aria-pressed={value === o.id} onClick={() => pick(o.id)}>{o.l}</button>)}
-        {!options.length && <span className="muted">לא מצאנו תפקיד כזה ברשימה.</span>}
-      </div>
+      {dim !== 'role' ? <div className="wrap">{options.map(chip)}</div> : (
+        <div className="role-groups">
+          {groups.map((x) => <div key={x.g}><h3>{x.g}</h3><div className="wrap">{x.roles.map(chip)}</div></div>)}
+          {!groups.length && <span className="muted">לא מצאנו תפקיד כזה. אפשר לנסות מילה אחרת, או לבחור את התפקיד הקרוב ביותר.</span>}
+        </div>
+      )}
     </section>
   );
 }

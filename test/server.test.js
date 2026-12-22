@@ -4,7 +4,8 @@ import { createApp } from '../server/app.js';
 import { openDb } from '../server/db.js';
 import { seedDemo } from '../server/demo.js';
 import { combinationStats, histogram, visibleValues } from '../server/stats.js';
-import { generateCodes, isHandle, randomHandle } from '../shared/catalog.js';
+import { OFFICIAL } from '../web/official.js';
+import { ROLES, generateCodes, isHandle, randomHandle } from '../shared/catalog.js';
 
 const DAY = 24 * 3600 * 1000;
 const REPORT = { role: 'be', sen: 's2', edu: 'e2', reg: 'r0', salary: 28000, period: 'month' };
@@ -148,4 +149,14 @@ test('demo data stays out unless demo mode is on', async (t) => {
   const { client, db } = await start(t);
   seedDemo(db);
   assert.equal((await client()('GET', '/stats?role=be')).body.enough, false);
+});
+
+test('role ids are unique and every official figure is complete', () => {
+  const ids = new Set(ROLES.map((r) => r.id));
+  assert.equal(ids.size, ROLES.length);
+  for (const [id, o] of Object.entries(OFFICIAL)) {
+    assert.ok(ids.has(id), id);
+    assert.ok((o.med ?? o.avg) > 3000 && o.title && o.year >= 2022 && o.url.startsWith('https://'), id);
+    assert.ok(o.src === 'cbs' || (o.src === 'mof' && o.body), id);
+  }
 });
