@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ROLES, ROLE_GROUPS } from '../shared/catalog.js';
+import { ROLES } from '../shared/catalog.js';
 import { api, money } from './lib.js';
 import { OFFICIAL, officialSource } from './official.js';
-
-const COLORS = ['orange', 'yellow', 'mint', 'sky', 'violet', 'yellow', 'orange'];
-const colorOf = (id) => `var(--${COLORS[ROLE_GROUPS.findIndex((g) => g.roles.some((r) => r.id === id))]})`;
 
 // The two sources count different people, so they are never ranked against each other.
 const SOURCES = {
@@ -41,7 +38,7 @@ export default function Roles({ onPick }) {
             const o = OFFICIAL[r.id];
             const details = [src === 'mof' && `${o.body}, ${o.year}`, counts[r.id] && `${counts[r.id]} דיווחים בגלוי`].filter(Boolean).join(' · ');
             return (
-              <button type="button" className="rank" key={r.id} style={{ '--c': colorOf(r.id) }} onClick={() => onPick(r.id)}>
+              <button type="button" className="rank" key={r.id} onClick={() => onPick(r.id)}>
                 <span className="name">{r.l}{details && <small>{details}</small>}</span>
                 <span className="meter" aria-hidden="true"><i style={{ width: `${(o[field] / max) * 100}%` }} /></span>
                 <b dir="ltr">{money(o[field])}</b>

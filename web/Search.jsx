@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DIMS, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
-import { DIM_LABEL, fetchStats, label, money, rounded, shortLabel, useCountUp, useInterval } from './lib.js';
+import { DIM_LABEL, fetchStats, label, money, rounded, shortLabel, useCountUp } from './lib.js';
 import { OFFICIAL, officialScope, officialSource } from './official.js';
 import { Alert, Tiles } from './parts.jsx';
 
@@ -11,13 +11,6 @@ const STATS = {
   avg: ['ממוצע', () => 'סך כל הדיווחים חלקי מספרם'],
   high: ['חמישית גבוהה', (n) => `ממוצע ${Math.max(3, Math.round(n / 5))} הדיווחים הגבוהים`],
 };
-// Roles the landing page rotates through until someone picks one.
-const FEATURED = ['be', 'ns', 'mk', 'tc', 'ac', 'el', 'da', 'lw', 'sw', 'ce', 'cs', 'td'];
-const FACTS = [
-  ['בלי שם, מייל או טלפון', 'שם משתמש אקראי משתי מילים ומספר. לא מבקשים ולא שומרים שום פרט מזהה.', 'orange'],
-  [`לפחות ${MIN_REPORTS} דיווחים`, 'מתחת לזה לא מוצג כלום. גם מעל זה מוצגים רק סיכומים וטווחי שכר, בלי הפרטים של אף מדווח.', 'yellow'],
-  ['מעוגל ומושהה', 'הסכומים מעוגלים, ודיווח חדש מתפרסם אחרי השהיה אקראית של יומיים עד שבוע.', 'mint'],
-];
 
 export default function Search({ filters, setFilters, chosen, jobs, member, onContribute, onCompare, say }) {
   const [open, setOpen] = useState(null);
@@ -25,11 +18,6 @@ export default function Search({ filters, setFilters, chosen, jobs, member, onCo
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [attempt, setAttempt] = useState(0);
-
-  useInterval(() => {
-    const i = FEATURED.indexOf(filters.role);
-    setFilters({ ...filters, role: FEATURED[(i + 1) % FEATURED.length] }, false);
-  }, 2800, !member && !touched && !open);
 
   useEffect(() => {
     let live = true;
@@ -55,8 +43,8 @@ export default function Search({ filters, setFilters, chosen, jobs, member, onCo
   return (
     <main className="page">
       <header className="head">
-        <span className="eyebrow">{member && s?.enough ? `${s.n} דיווחים · לוחצים על אריח כדי לשנות` : 'שכר בישראל, מדווח אנונימית. לוחצים על האריחים כדי לשנות.'}</span>
-        <h1>כמה מרוויחים?</h1>
+        <span className="eyebrow">{member && s?.enough ? `${s.n} דיווחים · לוחצים על אריח כדי לשנות` : 'לוחצים על אריח ובוחרים.'}</span>
+        <h1>חיפוש שכר</h1>
       </header>
       <Tiles values={filters} open={open} setOpen={(k) => { setOpen(k); setTouched(true); }} pick={pick} />
       <div className="toolbar">
@@ -70,24 +58,9 @@ export default function Search({ filters, setFilters, chosen, jobs, member, onCo
       {!err && s && !member && <Teaser s={s} shown={shown} pick={pick} onContribute={onContribute} />}
       {!err && s && !s.enough && member && <TooFew shown={shown} pick={pick} mine={mine} />}
       {!err && s && <Official role={shown.role} />}
-      {!member && <Steps />}
-      {!member && (
-        <div className="facts">{FACTS.map(([t, d, c]) => <div key={c} className={`fact ${c}`}><h2>{t}</h2><p>{d}</p></div>)}</div>
-      )}
     </main>
   );
 }
-
-const STEPS = [
-  ['ממלאים ארבעה אריחים', 'תפקיד, ותק, השכלה ושכר ברוטו. אזור רק אם רוצים.'],
-  ['מקבלים שם אקראי', 'בלי מייל ובלי טלפון. סיסמה וקודי שחזור, וזהו.'],
-  ['רואים את התמונה', 'איפה השכר שלך עומד, ומול אנשים עם ותק והשכלה דומים.'],
-];
-const Steps = () => (
-  <section className="steps" aria-label="איך זה עובד">
-    {STEPS.map(([t, d], i) => <div key={t}><span className={`step n${i}`} aria-hidden="true">{i + 1}</span><div><h2>{t}</h2><p>{d}</p></div></div>)}
-  </section>
-);
 
 function Teaser({ s, shown, pick, onContribute }) {
   return (
@@ -105,12 +78,7 @@ function Teaser({ s, shown, pick, onContribute }) {
           <span className="small dim">חינם · כ-2 דקות</span>
         </div>
       </section>
-      {s.enough ? (
-        <section className="card">
-          <div><h2 className="h2">רוב המדווחים מרוויחים בין <span className="blurred" aria-hidden="true">₪••,•••</span> ל-<span className="blurred" aria-hidden="true">₪••,•••</span></h2><span className="small muted">{s.n} דיווחים בצירוף הזה</span></div>
-          <Chart locked />
-        </section>
-      ) : <TooFew shown={shown} pick={pick} />}
+      {!s.enough && <TooFew shown={shown} pick={pick} />}
     </>
   );
 }
@@ -136,7 +104,7 @@ function TooFew({ shown, pick, mine }) {
     <section className="card">
       <h2 className="h2">עדיין אין מספיק דיווחים לצירוף הזה</h2>
       <p className="body">כדי שאף אחד לא יהיה מזוהה, נתונים מוצגים רק כשיש לפחות {MIN_REPORTS} דיווחים תואמים, וגם אז רק אם אי אפשר להסיק מהם על קבוצה קטנה יותר.{active.length ? ' אפשר להרחיב את החיפוש:' : ''}</p>
-      {!!active.length && <div className="wrap">{active.map((d) => <button type="button" key={d} className={`btn b-${d}`} onClick={() => pick(d, '')}>בלי “{shortLabel(d, shown[d])}”</button>)}</div>}
+      {!!active.length && <div className="wrap">{active.map((d) => <button type="button" key={d} className="btn soft" onClick={() => pick(d, '')}>בלי “{shortLabel(d, shown[d])}”</button>)}</div>}
       {mine?.pending && <p className="small muted">הדיווח שלך נשמר ויתפרסם בתוך שבוע.</p>}
     </section>
   );
@@ -164,7 +132,7 @@ function Results({ s, shown, mine, pick, clear }) {
         </div>
         <div className="keys">
           {Object.entries(STATS).map(([k, [l]]) => <button type="button" key={k} className="key" aria-pressed={!official && key === k} onClick={() => setStat(k)}>{l}</button>)}
-          {o && <button type="button" className="key sky" aria-pressed={!!official} onClick={() => setStat('off')}>{officialName}</button>}
+          {o && <button type="button" className="key wide" aria-pressed={!!official} onClick={() => setStat('off')}>{officialName}</button>}
           <button type="button" className="key reset" onClick={clear}>איפוס סינון</button>
         </div>
       </section>

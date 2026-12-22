@@ -5,7 +5,7 @@ import { OFFICIAL } from './official.js';
 import { Alert, Tray } from './parts.jsx';
 
 const MAX = 3;
-const COLORS = ['orange', 'yellow', 'mint'];
+const COLORS = ['orange', 'ink', 'stone'];
 
 export default function Compare({ roles, setRoles, member, onContribute }) {
   const [sen, setSen] = useState('');

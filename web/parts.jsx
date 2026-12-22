@@ -1,22 +1,27 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { DIMS, OPTIONS, ROLE_GROUPS } from '../shared/catalog.js';
 import { ALL_LABEL, DIM_LABEL, label, shortLabel } from './lib.js';
 
-const FACE_COLORS = [['#EE6136', '#FFD45E'], ['#FFD45E', '#7FDDB4'], ['#7FDDB4', '#8EC5FF'], ['#8EC5FF', '#EE6136']];
+// Body and features: only the logo's own colours.
+const FACES = [['#EE6136', '#17161B'], ['#17161B', '#EE6136'], ['#F7C3AE', '#17161B'], ['#DDD3C0', '#17161B']];
+const BUBBLE = 'M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22v13L36 53H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z';
+const MOUTHS = { happy: 'M26 34h20a10 9 0 0 1-20 0Z', think: 'M28 36h16v5H28Z', wow: 'M36 32a5.5 6 0 1 1 0 12 5.5 6 0 0 1 0-12Z' };
 
-/** A face in the logo's speech bubble, coloured by the handle. */
+/** The logo's speech bubble with a face. `look` (-1 to 1) turns the eyes. */
+export function Face({ colors = FACES[0], mood = 'happy', look = 0, className = '', style }) {
+  return (
+    <svg className={`face ${className}`} viewBox="0 0 72 66" aria-hidden="true" style={style}>
+      <path fill={colors[0]} d={BUBBLE} />
+      <g fill={colors[1]}><g className="eyes" style={{ transform: `translateX(${look * 7}px)` }}><circle cx="26" cy="22" r="4.8" /><circle cx="46" cy="22" r="4.8" /></g><path d={MOUTHS[mood]} /></g>
+    </svg>
+  );
+}
+
+/** The face that belongs to a handle. */
 export function Avatar({ handle, size = '', turns = 0 }) {
   let h = 0;
   for (const c of handle.replace(/[.\d]/g, '')) h = (h * 31 + c.charCodeAt(0)) | 0;
-  const [a, b] = FACE_COLORS[Math.abs(h) % FACE_COLORS.length];
-  const id = useId();
-  return (
-    <svg className={`avatar ${size}`} viewBox="0 0 72 66" aria-hidden="true" style={{ transform: `rotate(${turns * 360}deg)` }}>
-      <linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop offset=".5" stopColor={a} /><stop offset=".5" stopColor={b} /></linearGradient>
-      <path fill={`url(#${id})`} d="M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22v13L36 53H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z" />
-      <circle cx="26" cy="23" r="4.5" /><circle cx="46" cy="23" r="4.5" /><path d="M26 34h20a10 9 0 0 1-20 0Z" />
-    </svg>
-  );
+  return <Face className={`avatar ${size}`} colors={FACES[Math.abs(h) % FACES.length]} style={{ transform: `rotate(${turns * 360}deg)` }} />;
 }
 
 const EMPTY = { role: 'מה התפקיד?', sen: 'כמה ותק?', edu: 'איזו השכלה?', reg: 'לא חובה' };
@@ -35,7 +40,7 @@ export function Tiles({ values, open, setOpen, pick, reporting = false }) {
         {KEYS.map((k, i) => (
           <div className="tile-cell" key={k}>
             {i > 0 && <span className="plus" aria-hidden="true">+</span>}
-            <button type="button" className={`tile c-${k} ${values[k] ? 'set' : ''} ${open === k ? 'open' : ''}`} aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>
+            <button type="button" className={`tile ${values[k] ? 'set' : ''} ${open === k ? 'open' : ''}`} aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>
               <span className="tile-label"><span>{DIM_LABEL[k]}</span><span className="arrow" aria-hidden="true">▼</span></span>
               <span className="tile-value">{text(k)}</span>
             </button>
@@ -58,7 +63,7 @@ export function Tray({ dim, value, reporting, close, pick, exclude = [] }) {
     ...(reporting && dim === 'reg' ? [{ id: '-', l: 'לא רוצה לציין' }] : []),
   ];
   return (
-    <section className={`tray t-${dim}`} aria-label={`בוחרים ${DIM_LABEL[dim]}`}>
+    <section className="tray" aria-label={`בוחרים ${DIM_LABEL[dim]}`}>
       <div className="row between"><h2 className="tray-title">בוחרים {DIM_LABEL[dim]}</h2><button type="button" className="round" aria-label="סגירה" onClick={close}>✕</button></div>
       {dim === 'role' && <input className="tray-search" type="search" value={q} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim() && groups.length) { e.preventDefault(); pick(groups[0].roles[0].id); } }} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד" />}
       {dim !== 'role' ? <div className="wrap">{options.map(chip)}</div> : (

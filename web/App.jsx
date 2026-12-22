@@ -3,6 +3,7 @@ import { MAX_JOBS, OPTIONS } from '../shared/catalog.js';
 import { CreateAccount, Drawer, Login } from './Account.jsx';
 import Compare from './Compare.jsx';
 import Contribute, { BLANK } from './Contribute.jsx';
+import Home from './Home.jsx';
 import Privacy from './Privacy.jsx';
 import Roles from './Roles.jsx';
 import Search from './Search.jsx';
@@ -10,9 +11,10 @@ import { api, clearStats, filterQuery, filtersFromUrl } from './lib.js';
 import Logo from './Logo.jsx';
 import { Alert, Avatar } from './parts.jsx';
 
-const NAV = [['/', 'חיפוש'], ['/roles', 'כל המקצועות'], ['/compare', 'השוואה'], ['/privacy', 'פרטיות']];
-const OPEN = NAV.map(([p]) => p);
-const TITLES = { '/roles': 'כל המקצועות', '/compare': 'השוואה', '/privacy': 'פרטיות', '/login': 'כניסה', '/report': 'הוספת שכר', '/account': 'חשבון חדש' };
+const NAV = [['/', 'בית'], ['/search', 'חיפוש'], ['/roles', 'כל המקצועות'], ['/compare', 'השוואה']];
+const FOOT = [...NAV, ['/privacy', 'פרטיות']];
+const OPEN = FOOT.map(([p]) => p);
+const TITLES = { '/search': 'חיפוש שכר', '/roles': 'כל המקצועות', '/compare': 'השוואה', '/privacy': 'פרטיות', '/login': 'כניסה', '/report': 'הוספת שכר', '/account': 'חשבון חדש' };
 const NO_FILTERS = { sen: '', edu: '', reg: '' };
 const comparedFromUrl = () => (new URLSearchParams(window.location.search).get('r') ?? '').split(',')
   .filter((id, i, a) => OPTIONS.role.some((o) => o.id === id) && a.indexOf(id) === i).slice(0, 3);
@@ -37,7 +39,7 @@ export default function App() {
     if (to + query !== window.location.pathname + window.location.search) window.history[replace ? 'replaceState' : 'pushState'](null, '', to + query);
     setPath(to); setDrawer(false); window.scrollTo(0, 0);
   }, []);
-  const search = (f, inUrl = true) => { setFilters(f); if (inUrl) window.history.replaceState(null, '', `/${filterQuery(f)}`); };
+  const search = (f, inUrl = true) => { setFilters(f); if (inUrl) window.history.replaceState(null, '', `/search${filterQuery(f)}`); };
   const compare = (roles) => { setCompared(roles); window.history.replaceState(null, '', roles.length ? `/compare?r=${roles.join(',')}` : '/compare'); };
 
   const load = useCallback(() => {
@@ -65,7 +67,7 @@ export default function App() {
     document.title = `${screen === '/' ? 'כמה מרוויחים?' : TITLES[screen]} · גלוי`;
   }, [screen]);
 
-  const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/', { replace: true }); };
+  const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/search', { replace: true }); };
   const leave = () => { clearStats(); setMe({ ...me, user: null, jobs: [] }); setMode('new'); setForm(BLANK); setReport(null); go('/', { replace: true }); };
   const startNew = () => { setMode('new'); go('/report'); };
   const startUpdate = (j) => {
@@ -77,7 +79,7 @@ export default function App() {
   const submitReport = async (r) => {
     if (mode === 'new') { setReport(r); go('/account'); return; }
     const m = mode === 'add' ? await api('POST', '/jobs', r) : await api('PUT', `/jobs/${jobId}`, r);
-    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/', { replace: true });
+    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/search', { replace: true });
     say(mode === 'add' ? 'המשרה נוספה ותתפרסם בתוך שבוע.' : 'נשמר. העדכון יתפרסם בתוך שבוע.');
   };
   const create = async (account) => {
@@ -110,12 +112,13 @@ export default function App() {
         {flow && <span className="flow">{flow}</span>}
       </div></header>
 
-      {screen === '/' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={startNew} say={say}
+      {screen === '/' && <Home member={member} onContribute={startNew} link={link} say={say} />}
+      {screen === '/search' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={startNew} say={say}
         onCompare={(role) => { const next = compared.includes(role) || compared.length === 3 ? [role] : [...compared, role]; setCompared(next); go('/compare', { query: `?r=${next.join(',')}` }); }} />}
-      {screen === '/roles' && <Roles onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/', { query: filterQuery(f) }); }} />}
+      {screen === '/roles' && <Roles onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/search', { query: filterQuery(f) }); }} />}
       {screen === '/compare' && <Compare roles={compared} setRoles={compare} member={member} onContribute={startNew} />}
       {screen === '/privacy' && <Privacy />}
-      {screen === '/report' && <Contribute key={`${mode}-${jobId}`} mode={mode} form={form} setForm={setForm} onNext={submitReport} onBack={() => go('/')} />}
+      {screen === '/report' && <Contribute key={`${mode}-${jobId}`} mode={mode} form={form} setForm={setForm} onNext={submitReport} onBack={() => go(member ? '/search' : '/')} />}
       {screen === '/account' && <CreateAccount onCreate={create} onBack={() => go('/report')} />}
       {screen === '/login' && <Login onDone={enter} onContribute={startNew} />}
 
@@ -123,8 +126,7 @@ export default function App() {
         <footer className="foot"><div>
           <Logo className="on-dark" />
           <p>שכר בישראל, מדווח אנונימית. הדיווחים אינם מאומתים ואינם ייעוץ.</p>
-          <nav aria-label="תחתון">{NAV.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>
-          <span className="faces" aria-hidden="true">{['dag', 'zayit', 'tof', 'ner'].map((h) => <Avatar key={h} handle={h} />)}</span>
+          <nav aria-label="תחתון">{FOOT.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>
         </div></footer>
       )}
       {drawer && member && <Drawer me={me} maxJobs={MAX_JOBS} toast={say} onClose={() => setDrawer(false)} onUpdate={startUpdate} onAdd={startAdd}
@@ -136,7 +138,7 @@ export default function App() {
   );
 }
 
-const BITS = ['orange', 'ink', 'yellow', 'orange', 'mint'];
+const BITS = ['orange', 'ink', 'orange', 'peach', 'ink'];
 const Confetti = () => (
   <div className="confetti" aria-hidden="true">{Array.from({ length: 44 }, (_, i) => (
     <i key={i} style={{ left: `${(i * 37) % 100}%`, background: `var(--${BITS[i % 5]})`, borderRadius: i % 3 ? '50%' : '4px', animationDelay: `${(i * 53) % 700}ms` }} />
