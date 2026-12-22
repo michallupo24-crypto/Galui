@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { minWage } from '../shared/minwage.js';
 import { compact, money, useWidth } from './lib.js';
 
 const MAX_DOTS = 320;
@@ -56,9 +57,11 @@ export default function Chart({ hist, q1, q3, marks }) {
   const topH = Math.max(1, ...placed.map((p) => p.row + 1)) * 38 + 6;
   const top = (p) => topH - 6 - (p.row + 1) * 38;
 
+  const least = minWage().monthly;
+  const showLeast = least > lo && least < hi;
   const tick = [1000, 2000, 5000, 10000, 20000, 50000].find((t) => (hi - lo) / t <= (narrow ? 4 : 7)) ?? 100000;
   const ticks = [];
-  for (let t = Math.ceil(lo / tick) * tick; t <= hi; t += tick) if (pct(t) > 4 && pct(t) < 96) ticks.push(t);
+  for (let t = Math.ceil(lo / tick) * tick; t <= hi; t += tick) if (pct(t) > 4 && pct(t) < 96 && !(showLeast && Math.abs(pct(t) - pct(least)) < (narrow ? 20 : 9))) ticks.push(t);
 
   // The chart runs left to right whatever the page direction.
   const move = (e) => {
@@ -89,6 +92,7 @@ export default function Chart({ hist, q1, q3, marks }) {
         {placed.map((p) => (
           <div key={p.label} className={`mark ${p.you ? 'you' : ''}`} style={{ left: `${p.lx}%`, top: top(p) }}><span dir="rtl">{p.label} <b dir="ltr">{p.text}</b></span></div>
         ))}
+        {showLeast && <><div className="least-line" style={{ left: `${pct(least)}%`, top: topH, height: chartH }} /><span className="tick" dir="rtl" style={{ left: `${Math.max(narrow ? 12 : 4, pct(least))}%`, top: topH + chartH + 8 }}>שכר מינימום</span></>}
         {ticks.map((t) => <span key={t} className="tick" style={{ left: `${pct(t)}%`, top: topH + chartH + 8 }}>{compact(t)}</span>)}
       </div>
       <span className="small muted">{perDot > 1 ? `כל נקודה היא כ-${perDot} דיווחים` : 'כל נקודה היא דיווח'}, מקובצים לטווחי שכר. הכהות הן בערך חצי המדווחים שבאמצע.</span>

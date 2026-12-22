@@ -1,10 +1,16 @@
 import { useState } from 'react';
 import { toMonthly } from '../shared/catalog.js';
-import { DIM_LABEL, rounded } from './lib.js';
+import { minWageFor } from '../shared/minwage.js';
+import { DIM_LABEL, exact, rounded } from './lib.js';
 import { Alert, Tiles } from './parts.jsx';
 
 export const BLANK = { role: '', sen: '', edu: '', reg: '', salary: '', period: 'month' };
 export const toReport = (f) => ({ ...f, reg: f.reg === '-' ? '' : f.reg, salary: Number(f.salary) });
+const typed = (text) => {
+  const [whole, ...rest] = text.replace(/[^\d.]/g, '').split('.');
+  return whole.slice(0, 7) + (rest.length ? `.${rest.join('').slice(0, 2)}` : '');
+};
+const grouped = (s) => { const [whole, cents] = s.split('.'); return whole && Number(whole).toLocaleString('he-IL') + (cents === undefined ? '' : `.${cents}`); };
 const REQUIRED = ['role', 'sen', 'edu'];
 const HEAD = {
   new: ['השכר שלי, בלי שם', 'לוחצים על כל אריח וממלאים. בסוף מקלידים את השכר.', 'המשך'],
@@ -32,7 +38,14 @@ export default function Contribute({ mode, form, setForm, onNext, onBack }) {
     setBusy(true);
     try { await onNext(toReport(form)); } catch (x) { setErr(x.message); setBusy(false); }
   };
-  const hint = form.period !== 'month' && amount > 0 ? `כ-${rounded(toMonthly(amount, form.period))} לחודש במשרה מלאה`
+  const least = minWageFor(form.period);
+  const isLeast = amount === least;
+  // Someone on minimum wage stays on it when switching between month, year and hour.
+  const setPeriod = (period) => set({ period, ...(isLeast && { salary: String(minWageFor(period)) }) });
+  const below = amount > 0 && amount < least;
+  const hint = below && form.period === 'hour' ? `פחות משכר המינימום לשעה, ${exact(least)}. כדאי לבדוק את הסכום.`
+    : below ? `פחות משכר המינימום למשרה מלאה, ${exact(least)}. אם המשרה חלקית, עדיף להזין שכר לשעה, כדי שההשוואה תהיה הוגנת.`
+    : form.period !== 'month' && amount > 0 ? `כ-${rounded(toMonthly(amount, form.period))} לחודש במשרה מלאה`
     : 'ברוטו: הסכום המלא לפני ניכויים, כמו בשורה הראשונה בתלוש.';
 
   return (
@@ -43,9 +56,10 @@ export default function Contribute({ mode, form, setForm, onNext, onBack }) {
         <section className="device salary">
           <div className="row"><b>השכר שלי, ברוטו</b></div>
           <div className="amount" dir="ltr"><span>₪</span>
-            <input inputMode="numeric" autoComplete="off" aria-label="שכר ברוטו" placeholder="0" value={form.salary ? amount.toLocaleString('he-IL') : ''} onChange={(e) => set({ salary: e.target.value.replace(/\D/g, '').slice(0, 7) })} /></div>
-          <div className="segments dark">{[['month', 'לחודש'], ['year', 'לשנה'], ['hour', 'לשעה']].map(([v, l]) => <button type="button" key={v} aria-pressed={form.period === v} onClick={() => set({ period: v })}>{l}</button>)}</div>
-          <span className="note">{hint}</span>
+            <input inputMode="decimal" autoComplete="off" aria-label="שכר ברוטו" placeholder="0" value={grouped(form.salary)} onChange={(e) => set({ salary: typed(e.target.value) })} /></div>
+          <div className="wrap"><div className="segments dark">{[['month', 'לחודש'], ['year', 'לשנה'], ['hour', 'לשעה']].map(([v, l]) => <button type="button" key={v} aria-pressed={form.period === v} onClick={() => setPeriod(v)}>{l}</button>)}</div>
+            <button type="button" className="least" aria-pressed={isLeast} onClick={() => set({ salary: isLeast ? '' : String(least) })}>שכר מינימום</button></div>
+          <span className={`note ${below ? 'warn' : ''}`} role="status">{hint}</span>
         </section>
         <div className="row between">
           <div className="row"><div className="progress" aria-hidden="true">{done.map((d, i) => <i key={i} className={d ? `on p${i}` : ''} />)}</div><span className="small muted">{count < 4 ? `${count} מתוך 4 חלקי חובה` : 'הכול מוכן'}</span></div>

@@ -41,7 +41,15 @@ test('visitor reports, creates an account and sees the numbers', async ({ page }
   await expect(page.getByRole('alert')).toContainText('השכלה');
   await button(page, 'תואר ראשון').click();
   await button(page, 'לא רוצה לציין').click();
-  await page.getByLabel('שכר ברוטו').fill('31000');
+  const salary = page.getByLabel('שכר ברוטו');
+  await salary.fill('5000');
+  await expect(page.locator('.note.warn')).toContainText('₪6,443.85');
+  await button(page, 'שכר מינימום').click();
+  await expect(salary).toHaveValue('6,443.85');
+  await button(page, 'לשעה').click();
+  await expect(salary).toHaveValue('35.4');
+  await button(page, 'לחודש').click();
+  await salary.fill('31000');
   await healthy(page);
   await button(page, 'המשך').click();
   await page.getByLabel('סיסמה', { exact: true }).fill(PASSWORD);

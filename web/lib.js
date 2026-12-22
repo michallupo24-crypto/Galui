@@ -9,6 +9,8 @@ export const label = (dim, id) => option(dim, id)?.l ?? '';
 export const shortLabel = (dim, id) => option(dim, id)?.t ?? label(dim, id);
 
 export const money = (n) => `₪${Math.round(n).toLocaleString('he-IL')}`;
+/** Keeps agorot when there are any: ₪35.40, ₪6,443.85, ₪12,000. */
+export const exact = (n) => `₪${n.toLocaleString('he-IL', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 export const rounded = (n) => money(Math.round(n / 500) * 500);
 export const compact = (n) => `₪${(n / 1000).toLocaleString('he-IL', { maximumFractionDigits: 1 })}K`;
 export const monthName = (m) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString('he-IL', { month: 'long', year: 'numeric', timeZone: 'UTC' });

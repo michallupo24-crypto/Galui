@@ -28,7 +28,7 @@ function parseReport(b) {
   const reg = r.reg || '';
   if (reg && !isOption('reg', reg)) throw bad('האזור לא מוכר.');
   if (!['month', 'year', 'hour'].includes(r.period)) throw bad('תקופת השכר לא מוכרת.');
-  if (!Number.isInteger(r.salary)) throw bad('נשאר להזין את השכר.');
+  if (typeof r.salary !== 'number' || Math.round(r.salary * 100) / 100 !== r.salary) throw bad('נשאר להזין את השכר.');
   const monthly = Math.round(toMonthly(r.salary, r.period));
   if (monthly < MONTHLY_MIN || monthly > MONTHLY_MAX) throw bad('הסכום לא נראה כמו שכר חודשי ברוטו. כדאי לבדוק את הסכום ואת התקופה.');
   return { role: r.role, sen: r.sen, edu: r.edu, reg, salary: r.salary, period: r.period, monthly };

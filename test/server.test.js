@@ -5,6 +5,7 @@ import { openDb } from '../server/db.js';
 import { seedDemo } from '../server/demo.js';
 import { combinationStats, histogram, peerFilters, visibleValues } from '../server/stats.js';
 import { DIMS, OPTIONS } from '../shared/catalog.js';
+import { MIN_WAGES, minWage, minWageFor } from '../shared/minwage.js';
 import { OFFICIAL } from '../web/official.js';
 import { ROLES, generateCodes, isHandle, randomHandle } from '../shared/catalog.js';
 
@@ -230,4 +231,25 @@ test('salary history is kept for its owner; /roles counts only roles that may be
   for (let i = 0; i < 4; i += 1) await client()('POST', '/signup', account());
   time.now += 7 * DAY;
   assert.deepEqual((await c('GET', '/roles')).body.counts, { be: 5 });
+});
+
+test('minimum wage: switches on its day, Israel time, and converts between periods', () => {
+  const [first] = MIN_WAGES;
+  assert.equal(minWage(Date.parse('2026-12-22T12:00:00Z')).monthly, 6443.85);
+  assert.deepEqual(['month', 'year', 'hour'].map((p) => minWageFor(p, first)), [6443.85, 77326.2, 35.4]);
+  assert.deepEqual([...MIN_WAGES].sort((a, b) => (a.from < b.from ? -1 : 1)), MIN_WAGES);
+});
+
+test('the minimum wage is this year\'s: add the new one to shared/minwage.js if this fails', () => {
+  const due = new Date(Date.now() - 100 * DAY).getUTCFullYear(); // from about 10 April, this year's update must be in
+  assert.ok(MIN_WAGES.at(-1).from >= `${due}-04-01`);
+});
+
+test('salaries may have agorot, but nothing finer', async (t) => {
+  const { client } = await start(t);
+  const c = client();
+  const ok = await c('POST', '/signup', account({ report: { ...REPORT, salary: 35.4, period: 'hour' } }));
+  assert.equal(ok.body.jobs[0].salary, 35.4);
+  assert.equal(ok.body.jobs[0].monthly, 6443);
+  assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, salary: 28000.123 } }))).status, 400);
 });
