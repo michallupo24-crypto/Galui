@@ -1,4 +1,4 @@
-import '@fontsource-variable/fredoka';
+import '@fontsource/secular-one';
 import '@fontsource-variable/rubik';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
