@@ -1,0 +1,169 @@
+import { useEffect, useRef, useState } from 'react';
+import { DIMS, MIN_REPORTS, ROLES } from '../shared/catalog.js';
+import Chart from './Chart.jsx';
+import { DIM_LABEL, api, label, money, rounded, shortLabel, useCountUp, useInterval } from './lib.js';
+import { Alert, Tiles } from './parts.jsx';
+
+const STATS = {
+  low: ['חמישית נמוכה', (n) => `ממוצע ${Math.max(3, Math.round(n / 5))} הדיווחים הנמוכים`],
+  med: ['חציון', () => 'חצי מהמדווחים מרוויחים יותר מזה, וחצי פחות'],
+  avg: ['ממוצע', () => 'סך כל הדיווחים חלקי מספרם'],
+  high: ['חמישית גבוהה', (n) => `ממוצע ${Math.max(3, Math.round(n / 5))} הדיווחים הגבוהים`],
+};
+const FACTS = [
+  ['בלי שם, מייל או טלפון', 'שם משתמש אקראי משתי מילים ומספר. לא מבקשים ולא שומרים שום פרט מזהה.', 'coral'],
+  [`לפחות ${MIN_REPORTS} דיווחים`, 'מתחת לזה לא מוצג כלום. גם מעל זה מוצגים רק סיכומים וטווחי שכר, בלי הפרטים של אף מדווח.', 'yellow'],
+  ['מעוגל ומושהה', 'הסכומים מעוגלים, ודיווח חדש מתפרסם אחרי השהיה אקראית של יומיים עד שבוע.', 'mint'],
+];
+
+export default function Search({ filters, setFilters, jobs, member, onContribute }) {
+  const [open, setOpen] = useState(null);
+  const [touched, setTouched] = useState(false);
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const cache = useRef(new Map());
+
+  useInterval(() => {
+    const i = ROLES.findIndex((r) => r.id === filters.role);
+    setFilters({ ...filters, role: ROLES[(i + 1) % ROLES.length].id });
+  }, 2800, !member && !touched && !open);
+
+  useEffect(() => {
+    const key = `/stats?${new URLSearchParams(filters)}`;
+    const show = (stats) => { setErr(''); setData({ filters, stats }); };
+    if (cache.current.has(key)) { show(cache.current.get(key)); return undefined; }
+    let live = true;
+    api('GET', key).then(
+      (stats) => { cache.current.set(key, stats); if (live) show(stats); },
+      (e) => { if (live) setErr(e.message); },
+    );
+    return () => { live = false; };
+  }, [filters, attempt]);
+
+  const pick = (k, v) => { setFilters({ ...filters, [k]: v }); setOpen(null); setTouched(true); };
+  const clear = () => setFilters({ ...filters, sen: '', edu: '', reg: '' });
+  const s = data?.stats;
+  // Text about the numbers follows the filters they were fetched for.
+  const shown = data?.filters;
+  const mine = member && shown && jobs.find((j) => j.role === shown.role);
+
+  return (
+    <main className="page">
+      <header className="head">
+        <span className="eyebrow">{member && s?.enough ? `${s.n} דיווחים · לוחצים על אריח כדי לשנות` : 'שכר בישראל, מדווח אנונימית. לוחצים על האריחים כדי לשנות.'}</span>
+        <h1>כמה מרוויחים?</h1>
+      </header>
+      <Tiles values={filters} open={open} setOpen={(k) => { setOpen(k); setTouched(true); }} pick={pick} />
+      {err && <div className="card"><Alert>{err}</Alert><button type="button" className="btn soft start" onClick={() => setAttempt(attempt + 1)}>לנסות שוב</button></div>}
+      {!err && s?.enough && !s.locked && <Results s={s} shown={shown} mine={mine} pick={pick} clear={clear} />}
+      {!err && s && !member && <Teaser s={s} shown={shown} pick={pick} onContribute={onContribute} />}
+      {!err && s && !s.enough && member && <TooFew shown={shown} pick={pick} mine={mine} />}
+      {!member && (
+        <div className="facts">{FACTS.map(([t, d, c]) => <div key={c} className={`fact ${c}`}><h2>{t}</h2><p>{d}</p></div>)}</div>
+      )}
+    </main>
+  );
+}
+
+function Teaser({ s, shown, pick, onContribute }) {
+  return (
+    <>
+      <section className="device">
+        <div className="readout">
+          <div className="row"><span className="equals" aria-hidden="true">=</span><b>חציון</b>{s.enough && <span className="dim">{s.n} דיווחים</span>}</div>
+          <div className="big-number" dir="ltr">₪??,???</div>
+          <span className="note">{s.enough ? 'מוסיפים שכר כדי לראות' : 'עדיין אין מספיק דיווחים כאן. השכר שלך מקרב אותנו לשם.'}</span>
+        </div>
+        <div className="cta">
+          <h2>מוסיפים שכר, רואים שכר</h2>
+          <p>מוסיפים את השכר שלכם, בלי שם, מייל או טלפון, והתמונה נפתחת.</p>
+          <button type="button" className="btn yellow" onClick={onContribute}>להוסיף את השכר שלי</button>
+          <span className="small dim">חינם · כ-2 דקות</span>
+        </div>
+      </section>
+      {s.enough ? (
+        <section className="card">
+          <div><h2 className="h2">רוב המדווחים מרוויחים בין <span className="blurred" aria-hidden="true">₪••,•••</span> ל-<span className="blurred" aria-hidden="true">₪••,•••</span></h2><span className="small muted">{s.n} דיווחים בצירוף הזה</span></div>
+          <Chart locked />
+        </section>
+      ) : <TooFew shown={shown} pick={pick} />}
+    </>
+  );
+}
+
+function TooFew({ shown, pick, mine }) {
+  const active = DIMS.filter((d) => shown[d]);
+  return (
+    <section className="card">
+      <h2 className="h2">עדיין אין מספיק דיווחים לצירוף הזה</h2>
+      <p className="body">כדי שאף אחד לא יהיה מזוהה, נתונים מוצגים רק כשיש לפחות {MIN_REPORTS} דיווחים תואמים, וגם אז רק אם אי אפשר להסיק מהם על קבוצה קטנה יותר.{active.length ? ' אפשר להרחיב את החיפוש:' : ''}</p>
+      {!!active.length && <div className="wrap">{active.map((d) => <button type="button" key={d} className={`btn b-${d}`} onClick={() => pick(d, '')}>בלי “{shortLabel(d, shown[d])}”</button>)}</div>}
+      {mine?.pending && <p className="small muted">הדיווח שלך נשמר ויתפרסם בתוך שבוע.</p>}
+    </section>
+  );
+}
+
+function Results({ s, shown, mine, pick, clear }) {
+  const [stat, setStat] = useState('med');
+  const value = useCountUp(s[stat]);
+  const [name, note] = STATS[stat];
+  const marks = [{ value: s[stat], label: name, text: money(s[stat]) }];
+  if (mine) marks.push({ value: mine.monthly, label: 'השכר שלי', text: rounded(mine.monthly), you: true });
+  return (
+    <>
+      <section className="device">
+        <div className="readout">
+          <div className="row"><span className="equals" aria-hidden="true">=</span><b>{name}</b><span className="dim">{s.n} דיווחים</span></div>
+          <div className="big-number" dir="ltr">{rounded(value)}</div>
+          <span className="note">{note(s.n)}</span>
+        </div>
+        <div className="keys">
+          {Object.entries(STATS).map(([k, [l]]) => <button type="button" key={k} className="key" aria-pressed={stat === k} onClick={() => setStat(k)}>{l}</button>)}
+          <button type="button" className="key reset" onClick={clear}>איפוס סינון</button>
+        </div>
+      </section>
+      <section className="card">
+        <div className="row between end">
+          <div><h2 className="h2">כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></h2><span className="small muted">{s.n} דיווחים · שכר חודשי ברוטו</span></div>
+          {mine && <span className="pill">{standing(s, mine.monthly)}</span>}
+        </div>
+        <Chart hist={s.hist} q1={s.q1} q3={s.q3} marks={marks} />
+      </section>
+      <Breakdown s={s} shown={shown} pick={pick} />
+    </>
+  );
+}
+
+/** Estimated from the salary ranges: an exact rank would let someone probe other people's figures. */
+function standing({ hist, n }, monthly) {
+  const i = Math.floor((monthly - hist.start) / hist.width);
+  const below = hist.counts.slice(0, Math.max(0, i)).reduce((a, b) => a + b, 0) + (hist.counts[i] ?? 0) / 2;
+  const pct = Math.round((below / n) * 20) * 5;
+  if (pct <= 5) return 'בין הנמוכים בצירוף הזה';
+  if (pct >= 95) return 'בין הגבוהים בצירוף הזה';
+  return `גבוה מכ-${pct}% מהדיווחים`;
+}
+
+function Breakdown({ s, shown, pick }) {
+  const dims = DIMS.filter((d) => s.breakdown[d]?.length);
+  const [chosen, setChosen] = useState('sen');
+  if (!dims.length) return null;
+  const dim = dims.includes(chosen) ? chosen : dims[0];
+  return (
+    <section className="card">
+      <div className="row between">
+        <h2 className="h2">חציון לפי {DIM_LABEL[dim]}</h2>
+        <div className="segments">{dims.map((d) => <button type="button" key={d} aria-pressed={d === dim} onClick={() => setChosen(d)}>{DIM_LABEL[d]}</button>)}</div>
+      </div>
+      <div className="list">
+        {s.breakdown[dim].map((b) => (
+          <button type="button" key={b.id} className="line" onClick={() => pick(dim, b.id)}>
+            <span>{label(dim, b.id)}</span><i /><span className="small muted">{b.n} דיווחים</span><b dir="ltr">{money(b.med)}</b>
+          </button>
+        ))}
+      </div>
+      <p className="small muted">{label('role', shown.role)}. מוצגות רק קבוצות עם {MIN_REPORTS} דיווחים ומעלה. לחיצה על שורה מסננת לפיה.</p>
+    </section>
+  );
+}

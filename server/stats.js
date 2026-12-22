@@ -1,0 +1,100 @@
+import { DIMS, MIN_REPORTS, OPTIONS } from '../shared/catalog.js';
+
+const round500 = (n) => Math.round(n / 500) * 500;
+const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+const quantile = (sorted, p) => {
+  const x = p * (sorted.length - 1);
+  const i = Math.floor(x);
+  return sorted[i] + (x - i) * ((sorted[i + 1] ?? sorted[i]) - sorted[i]);
+};
+
+/** The latest published report of every job for one role. */
+export function publishedRows(db, role, { now, demo }) {
+  return db.prepare(`
+    SELECT r.sen, r.edu, r.reg, r.monthly FROM reports r JOIN jobs j ON j.id = r.job_id
+    WHERE r.role = ? AND (j.demo = 0 OR ?)
+      AND r.id = (SELECT MAX(id) FROM reports WHERE job_id = r.job_id AND publish_at <= ?)`)
+    .all(role, demo ? 1 : 0, now);
+}
+
+const matches = (rows, filters) => rows.filter((r) => DIMS.every((d) => !filters[d] || r[d] === filters[d]));
+
+/**
+ * Values of dimension `d` that may be shown among `rows`.
+ * Groups below the minimum are hidden. If the hidden groups together still hold
+ * fewer than the minimum, "everything minus the visible groups" would expose
+ * them, so the smallest visible group is hidden as well.
+ */
+export function visibleValues(rows, d) {
+  const count = new Map(OPTIONS[d].map((o) => [o.id, 0]));
+  let hidden = 0;
+  for (const r of rows) {
+    if (count.has(r[d])) count.set(r[d], count.get(r[d]) + 1);
+    else hidden += 1; // region not given
+  }
+  const visible = [];
+  for (const [id, n] of count) {
+    if (n >= MIN_REPORTS) visible.push([id, n]);
+    else hidden += n;
+  }
+  if (hidden > 0 && hidden < MIN_REPORTS && visible.length) {
+    const smallest = visible.reduce((a, b) => (b[1] < a[1] ? b : a));
+    visible.splice(visible.indexOf(smallest), 1);
+  }
+  return new Set(visible.map(([id]) => id));
+}
+
+function mayShow(roleRows, filters) {
+  if (matches(roleRows, filters).length < MIN_REPORTS) return false;
+  return DIMS.filter((d) => filters[d]).every((d) =>
+    visibleValues(matches(roleRows, { ...filters, [d]: '' }), d).has(filters[d]));
+}
+
+/** Counts per salary range. Each end range holds at least 3 people, so no outlier stands alone. */
+export function histogram(sorted) {
+  const lo = sorted[2];
+  const hi = sorted[sorted.length - 3];
+  const width = [1000, 2000, 5000, 10000, 20000].find((w) => Math.floor(hi / w) - Math.floor(lo / w) < 28);
+  const first = Math.floor(lo / width);
+  const last = Math.floor(hi / width);
+  const counts = Array(last - first + 1).fill(0);
+  for (const v of sorted) counts[Math.min(last, Math.max(first, Math.floor(v / width))) - first] += 1;
+  return { start: first * width, width, counts };
+}
+
+/**
+ * Everything the browser may know about one combination.
+ * Without `unlocked` no salary figure leaves the server, only how many reports there are.
+ */
+export function combinationStats(roleRows, filters, unlocked) {
+  if (!mayShow(roleRows, filters)) return { enough: false, locked: !unlocked };
+  const list = matches(roleRows, filters);
+  const n = list.length;
+  if (!unlocked) return { enough: true, locked: true, n };
+
+  const s = list.map((r) => r.monthly).sort((a, b) => a - b);
+  // Averages of a fifth of the reports (3 at least) instead of a single person's min / max.
+  const edge = Math.max(3, Math.round(n / 5));
+  const breakdown = {};
+  for (const d of DIMS.filter((x) => !filters[x])) {
+    breakdown[d] = OPTIONS[d].map((o) => o.id)
+      .filter((id) => mayShow(roleRows, { ...filters, [d]: id }))
+      .map((id) => {
+        const v = list.filter((r) => r[d] === id).map((r) => r.monthly).sort((a, b) => a - b);
+        return { id, n: v.length, med: round500(quantile(v, 0.5)) };
+      });
+  }
+  return {
+    enough: true,
+    locked: false,
+    n,
+    med: round500(quantile(s, 0.5)),
+    avg: round500(mean(s)),
+    low: round500(mean(s.slice(0, edge))),
+    high: round500(mean(s.slice(-edge))),
+    q1: round500(quantile(s, 0.25)),
+    q3: round500(quantile(s, 0.75)),
+    hist: histogram(s),
+    breakdown,
+  };
+}

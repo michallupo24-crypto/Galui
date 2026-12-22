@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState } from 'react';
+import { generateCodes, passwordScore, randomHandle } from '../shared/catalog.js';
+import { api, hebrewWord, monthName, money, label } from './lib.js';
+import { Alert, Avatar, Codes, PasswordInput, describe } from './parts.jsx';
+
+const SCORE = ['לפחות 8 תווים. כדאי לשלב מספרים וסימנים.', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
+
+function Strength({ password }) {
+  const score = passwordScore(password);
+  return (
+    <>
+      <div className="strength" aria-hidden="true">{[0, 1, 2, 3].map((i) => <i key={i} className={i < score ? `s${score}` : ''} />)}</div>
+      <span className="small muted" aria-live="polite">{SCORE[score]}</span>
+    </>
+  );
+}
+
+export function CreateAccount({ onCreate, onBack }) {
+  const [handle, setHandle] = useState(randomHandle);
+  const [turns, setTurns] = useState(0);
+  const [rolling, setRolling] = useState(false);
+  const [password, setPassword] = useState('');
+  const [codes] = useState(generateCodes);
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const timer = useRef();
+  useEffect(() => () => clearInterval(timer.current), []);
+
+  const roll = () => {
+    if (rolling) return;
+    setRolling(true); setTurns(turns + 1); setSaved(false);
+    let n = 0;
+    timer.current = setInterval(() => {
+      setHandle(randomHandle());
+      n += 1;
+      if (n >= 12) { clearInterval(timer.current); setRolling(false); }
+    }, 70);
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    if (rolling) return;
+    if (passwordScore(password) < 2) { setErr('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.'); return; }
+    if (!saved) { setErr('צריך לאשר ששמרת את שם המשתמש ואת קודי השחזור.'); return; }
+    setBusy(true); setErr('');
+    try { await onCreate({ handle, password, codes }); } catch (x) {
+      if (x.code === 'handle_taken') { setHandle(randomHandle()); setSaved(false); }
+      setErr(x.message); setBusy(false);
+    }
+  };
+  const parts = handle.split('.');
+  return (
+    <main className="page narrow">
+      <header className="head"><h1>עוד רגע. חשבון בלי שם.</h1><p className="body">שם המשתמש נוצר אקראית ואין מאחוריו שום פרט עליך. הוא שומר את הדיווח, כדי שאפשר יהיה לעדכן אותו בהמשך.</p></header>
+      <form className="stack" onSubmit={submit}>
+        <section className="card handle-card">
+          <Avatar handle={handle} size="large" turns={turns} />
+          <div className="handle" dir="ltr">{parts.map((p, i) => (
+            <div key={i}>{i > 0 && <b>.</b>}<span><strong className={`h${i}`}>{p}</strong><small dir="rtl">{i < 2 ? hebrewWord(p) : 'מספר'}</small></span></div>
+          ))}</div>
+          <button type="button" className="btn dark" onClick={roll}><span aria-hidden="true">↻</span> הגרלה</button>
+        </section>
+        <section className="card tight">
+          <input type="text" name="username" autoComplete="username" value={handle} readOnly hidden />
+          <label className="h3" htmlFor="pass">סיסמה</label>
+          <PasswordInput id="pass" value={password} autoComplete="new-password" onChange={(v) => { setPassword(v); setErr(''); }} />
+          <Strength password={password} />
+        </section>
+        <section className="card">
+          <div className="row between"><h2 className="h3">קודי שחזור</h2><span className="small muted">אין שחזור דרך מייל. כל קוד עובד פעם אחת.</span></div>
+          <Codes codes={codes} handle={handle} />
+          <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); setErr(''); }} /><span>שמרתי את שם המשתמש ואת הקודים במקום בטוח</span></label>
+        </section>
+        <Alert>{err}</Alert>
+        <div className="row between"><button type="button" className="link" onClick={onBack}>חזרה</button><button type="submit" className="btn primary" disabled={busy}>{busy ? 'רגע…' : 'לראות כמה מרוויחים'}</button></div>
+      </form>
+    </main>
+  );
+}
+
+export function Login({ onDone, onContribute }) {
+  const [recover, setRecover] = useState(false);
+  const [f, setF] = useState({ handle: '', password: '', code: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (v) => { setF({ ...f, [k]: v }); setErr(''); };
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try { onDone(await api('POST', recover ? '/recover' : '/login', f)); } catch (x) { setErr(x.message); setBusy(false); }
+  };
+  return (
+    <main className="page narrow">
+      <header className="head"><h1>{recover ? 'שחזור עם קוד' : 'כניסה'}</h1><p className="body">{recover ? 'הקוד יימחק אחרי השימוש, והחשבון יתנתק מכל המכשירים האחרים.' : 'שם המשתמש הוא שתי מילים ומספר, למשל sulam.tapuz.421'}</p></header>
+      <form className="stack" onSubmit={submit}>
+        <section className="card tight">
+          <label className="h3" htmlFor="handle">שם משתמש</label>
+          <input id="handle" className="field" dir="ltr" autoComplete="username" autoCapitalize="none" spellCheck="false" required value={f.handle} onChange={(e) => set('handle')(e.target.value)} />
+          {recover && <><label className="h3" htmlFor="code">קוד שחזור</label><input id="code" className="field" dir="ltr" autoComplete="off" placeholder="XXXX-XXXX" required value={f.code} onChange={(e) => set('code')(e.target.value)} /></>}
+          <label className="h3" htmlFor="pass">{recover ? 'סיסמה חדשה' : 'סיסמה'}</label>
+          <PasswordInput id="pass" value={f.password} autoComplete={recover ? 'new-password' : 'current-password'} onChange={set('password')} />
+          {recover && <Strength password={f.password} />}
+        </section>
+        <Alert>{err}</Alert>
+        <div className="row between">
+          <button type="button" className="link" onClick={() => { setRecover(!recover); setErr(''); }}>{recover ? 'חזרה לכניסה' : 'שכחתי את הסיסמה'}</button>
+          <button type="submit" className="btn primary" disabled={busy}>{recover ? 'החלפת סיסמה' : 'כניסה'}</button>
+        </div>
+        <p className="small muted">אין לך חשבון? <button type="button" className="link" onClick={onContribute}>מתחילים בהוספת שכר</button></p>
+      </form>
+    </main>
+  );
+}
+
+export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onDeleted, toast }) {
+  const ref = useRef(null);
+  const [codes, setCodes] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { ref.current.showModal(); }, []);
+  const attempt = async (fn) => { setErr(''); try { await fn(); } catch (x) { setErr(x.message); } };
+  const newCodes = () => attempt(async () => {
+    const next = generateCodes();
+    await api('POST', '/codes', { codes: next });
+    setCodes(next); toast('נוצרו 8 קודים חדשים. הקודמים בוטלו.');
+  });
+  return (
+    <dialog className="drawer" ref={ref} aria-label="החשבון שלי" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div className="drawer-body">
+        <div className="row between"><h2 className="h2">החשבון שלי</h2><button type="button" className="round" aria-label="סגירה" onClick={onClose}>✕</button></div>
+        <div className="row"><Avatar handle={me.user.handle} size="medium" /><div><strong className="h3" dir="ltr">{me.user.handle}</strong><div className="small muted">הצטרפות: {monthName(me.user.since)}</div></div></div>
+        {me.jobs.map((j) => (
+          <section className="card job" key={j.id}>
+            <div className="row between"><h3 className="h3">{label('role', j.role)}</h3><span className="tag" dir="ltr">{money(j.monthly)}</span></div>
+            <span className="small muted">{describe(j)}</span>
+            <strong className="small">{j.pending ? 'ממתין לפרסום · יעלה בתוך שבוע' : `פורסם · ${monthName(j.month)}`}</strong>
+            <button type="button" className="btn soft start" onClick={() => onUpdate(j)}>עדכון שכר</button>
+          </section>
+        ))}
+        {me.jobs.length < maxJobs && <button type="button" className="btn white" onClick={onAdd}>+ משרה נוספת</button>}
+        {codes && <section className="card"><h3 className="h3">קודי שחזור חדשים</h3><p className="small muted">הם מוצגים רק עכשיו. צריך לשמור אותם.</p><Codes codes={codes} handle={me.user.handle} /></section>}
+        <Alert>{err}</Alert>
+        <div className="drawer-links">
+          <button type="button" className="link" onClick={newCodes}>יצירת קודי שחזור חדשים</button>
+          <button type="button" className="link" onClick={() => attempt(onLogout)}>התנתקות</button>
+          {!confirm ? <button type="button" className="link danger" onClick={() => setConfirm(true)}>מחיקת החשבון והדיווחים</button> : (
+            <div className="card tight"><p className="body">למחוק את החשבון ואת כל הדיווחים שלו? אי אפשר לבטל.</p>
+              <div className="wrap"><button type="button" className="btn danger" onClick={() => attempt(async () => { await api('DELETE', '/me'); onDeleted(); })}>למחוק לצמיתות</button><button type="button" className="btn soft" onClick={() => setConfirm(false)}>ביטול</button></div></div>
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
+}

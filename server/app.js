@@ -1,0 +1,241 @@
+import express from 'express';
+import { existsSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+import { join } from 'node:path';
+import {
+  CODE_COUNT, CODE_RE, DIMS, MAX_JOBS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, isHandle, passwordScore, toMonthly,
+} from '../shared/catalog.js';
+import { transaction } from './db.js';
+import { combinationStats, publishedRows } from './stats.js';
+import {
+  COOKIE, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
+} from './auth.js';
+
+const DAY = 24 * 3600 * 1000;
+const MINUTE = 60 * 1000;
+
+class HttpError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+const bad = (message, code = 'invalid') => new HttpError(400, code, message);
+const isOption = (dim, id) => OPTIONS[dim].some((o) => o.id === id);
+
+function parseReport(b) {
+  const r = b && typeof b === 'object' ? b : {};
+  if (!isOption('role', r.role)) throw bad('נשאר לבחור תפקיד.');
+  if (!isOption('sen', r.sen)) throw bad('נשאר לבחור ותק.');
+  if (!isOption('edu', r.edu)) throw bad('נשאר לבחור השכלה.');
+  const reg = r.reg || '';
+  if (reg && !isOption('reg', reg)) throw bad('האזור לא מוכר.');
+  if (!['month', 'year', 'hour'].includes(r.period)) throw bad('תקופת השכר לא מוכרת.');
+  if (!Number.isInteger(r.salary)) throw bad('נשאר להזין את השכר.');
+  const monthly = Math.round(toMonthly(r.salary, r.period));
+  if (monthly < MONTHLY_MIN || monthly > MONTHLY_MAX) throw bad('הסכום לא נראה כמו שכר חודשי ברוטו. כדאי לבדוק את הסכום ואת התקופה.');
+  return { role: r.role, sen: r.sen, edu: r.edu, reg, salary: r.salary, period: r.period, monthly };
+}
+function parsePassword(p) {
+  if (typeof p !== 'string' || p.length > 200 || passwordScore(p) < 2) throw bad('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.');
+  return p;
+}
+function parseCodes(c) {
+  if (!Array.isArray(c) || c.length !== CODE_COUNT || new Set(c).size !== CODE_COUNT
+    || !c.every((x) => typeof x === 'string' && CODE_RE.test(x))) throw bad('קודי השחזור לא תקינים.');
+  return c;
+}
+
+export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, clock = Date.now }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', trustProxy);
+  app.use((req, res, next) => {
+    res.set({
+      'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    next();
+  });
+
+  const api = express.Router();
+  api.use(express.json({ limit: '10kb' }));
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    req.token = sessionToken(req);
+    req.user = sessionUser(db, req.token, clock());
+    req.body ??= {};
+    next();
+  });
+
+  const limits = {
+    signup: limiter(10, 60 * MINUTE),
+    loginIp: limiter(30, 15 * MINUTE),
+    loginHandle: limiter(10, 15 * MINUTE),
+    write: limiter(30, 60 * MINUTE),
+  };
+  const limit = (name, key) => {
+    if (!limits[name](key, clock())) throw new HttpError(429, 'too_many', 'יותר מדי ניסיונות. אפשר לנסות שוב בעוד כמה דקות.');
+  };
+  // One IPv6 customer controls a whole /64.
+  const address = (req) => (req.ip?.includes(':') && !req.ip.includes('.') ? req.ip.split(':').slice(0, 4).join(':') : String(req.ip));
+  const auth = (req, res, next) => (req.user ? next() : next(new HttpError(401, 'login', 'צריך להיכנס לחשבון.')));
+  const startSession = (res, userId) => res.cookie(COOKIE, createSession(db, userId, clock()), cookieOptions(secureCookies));
+  const month = () => new Date(clock()).toISOString().slice(0, 7);
+
+  const latest = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC LIMIT 1');
+  const jobsOf = (userId) => db.prepare('SELECT id FROM jobs WHERE user_id = ? ORDER BY id').all(userId).map(({ id }) => {
+    const { role, sen, edu, reg, salary, period, monthly, created_month, publish_at } = latest.get(id);
+    return { id, role, sen, edu, reg, salary, period, monthly, month: created_month, pending: publish_at > clock() };
+  });
+  const profile = (user) => ({ user: { handle: user.handle, since: user.created_month }, jobs: jobsOf(user.id), demo });
+
+  const insertReport = (jobId, r, publishAt) => db.prepare(`INSERT INTO reports
+    (job_id, role, sen, edu, reg, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .run(jobId, r.role, r.sen, r.edu, r.reg, r.salary, r.period, r.monthly, month(), publishAt);
+  // Published 2–7 days later, so a new dot cannot be matched to the moment someone reported.
+  const randomPublishTime = () => clock() + randomInt(2 * DAY, 7 * DAY);
+  const addJob = (userId, r) => {
+    const { lastInsertRowid } = db.prepare('INSERT INTO jobs (user_id) VALUES (?)').run(userId);
+    insertReport(lastInsertRowid, r, randomPublishTime());
+  };
+  const assertRoleFree = (userId, role, exceptJob) => {
+    if (jobsOf(userId).some((j) => j.role === role && j.id !== exceptJob)) throw new HttpError(409, 'duplicate', 'כבר יש לך דיווח בתפקיד הזה. אפשר לעדכן אותו.');
+  };
+  const storeCodes = (userId, hashes) => {
+    db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
+    const ins = db.prepare('INSERT INTO recovery_codes VALUES (?, ?)');
+    for (const h of hashes) ins.run(userId, h);
+  };
+  const hashAll = (codes, salt) => Promise.all(codes.map((c) => slowHash(c, salt)));
+
+  api.get('/me', (req, res) => res.json(req.user ? profile(req.user) : { user: null, jobs: [], demo }));
+
+  api.get('/stats', (req, res) => {
+    const { role } = req.query;
+    if (!isOption('role', role)) throw bad('התפקיד לא מוכר.');
+    const filters = {};
+    for (const d of DIMS) {
+      filters[d] = req.query[d] || '';
+      if (filters[d] && !isOption(d, filters[d])) throw bad('הסינון לא מוכר.');
+    }
+    res.json(combinationStats(publishedRows(db, role, { now: clock(), demo }), filters, !!req.user));
+  });
+
+  // An account always starts with a report: that is what unlocks the numbers.
+  api.post('/signup', async (req, res) => {
+    const { handle } = req.body;
+    if (!isHandle(handle)) throw bad('שם המשתמש לא תקין.');
+    const report = parseReport(req.body.report);
+    const password = parsePassword(req.body.password);
+    const codes = parseCodes(req.body.codes);
+    limit('signup', address(req));
+    const passSalt = newSalt();
+    const codeSalt = newSalt();
+    const [passHash, codeHashes] = await Promise.all([slowHash(password, passSalt), hashAll(codes, codeSalt)]);
+    const user = transaction(db, () => {
+      if (db.prepare('SELECT 1 FROM users WHERE handle = ?').get(handle)) throw new HttpError(409, 'handle_taken', 'השם הזה כבר תפוס. הגרלנו לך שם חדש, וצריך לשמור אותו.');
+      const { lastInsertRowid } = db.prepare(`INSERT INTO users (handle, pass_salt, pass_hash, code_salt, created_month)
+        VALUES (?,?,?,?,?)`).run(handle, passSalt, passHash, codeSalt, month());
+      storeCodes(lastInsertRowid, codeHashes);
+      addJob(lastInsertRowid, report);
+      return db.prepare('SELECT * FROM users WHERE id = ?').get(lastInsertRowid);
+    });
+    startSession(res, user.id);
+    res.status(201).json(profile(user));
+  });
+
+  const credentials = (req) => {
+    const handle = String(req.body.handle ?? '').trim().toLowerCase();
+    limit('loginIp', address(req));
+    limit('loginHandle', handle.slice(0, 60));
+    return { handle, user: db.prepare('SELECT * FROM users WHERE handle = ?').get(handle) };
+  };
+
+  api.post('/login', async (req, res) => {
+    const { user } = credentials(req);
+    const password = String(req.body.password ?? '').slice(0, 200);
+    // Hash even for unknown handles, so timing does not reveal which exist.
+    const hash = await slowHash(password, user?.pass_salt ?? newSalt());
+    if (!user || !same(hash, user.pass_hash)) throw new HttpError(401, 'credentials', 'שם המשתמש או הסיסמה לא נכונים.');
+    startSession(res, user.id);
+    res.json(profile(user));
+  });
+
+  api.post('/recover', async (req, res) => {
+    const { user } = credentials(req);
+    const password = parsePassword(req.body.password);
+    const code = String(req.body.code ?? '').trim().toUpperCase().slice(0, 20);
+    const passSalt = newSalt();
+    const [codeHash, passHash] = await Promise.all([slowHash(code, user?.code_salt ?? newSalt()), slowHash(password, passSalt)]);
+    const used = user && transaction(db, () => {
+      const { changes } = db.prepare('DELETE FROM recovery_codes WHERE user_id = ? AND hash = ?').run(user.id, codeHash);
+      if (!changes) return false;
+      db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ? WHERE id = ?').run(passSalt, passHash, user.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+      return true;
+    });
+    if (!used) throw new HttpError(401, 'credentials', 'שם המשתמש או קוד השחזור לא נכונים.');
+    startSession(res, user.id);
+    res.json(profile(user));
+  });
+
+  api.post('/logout', (req, res) => {
+    if (req.token) dropSession(db, req.token);
+    res.clearCookie(COOKIE, { path: '/' }).json({ ok: true });
+  });
+
+  api.post('/jobs', auth, (req, res) => {
+    const report = parseReport(req.body);
+    limit('write', req.user.id);
+    transaction(db, () => {
+      if (jobsOf(req.user.id).length >= MAX_JOBS) throw bad(`אפשר לשמור עד ${MAX_JOBS} משרות.`, 'too_many_jobs');
+      assertRoleFree(req.user.id, report.role);
+      addJob(req.user.id, report);
+    });
+    res.status(201).json(profile(req.user));
+  });
+
+  api.put('/jobs/:id', auth, (req, res) => {
+    const report = parseReport(req.body);
+    limit('write', req.user.id);
+    const jobId = Number(req.params.id);
+    transaction(db, () => {
+      if (!db.prepare('SELECT 1 FROM jobs WHERE id = ? AND user_id = ?').get(jobId, req.user.id)) throw new HttpError(404, 'not_found', 'המשרה לא נמצאה.');
+      assertRoleFree(req.user.id, report.role, jobId);
+      const last = latest.get(jobId);
+      // Still waiting: replace it. Already published: it stays visible until the update is published.
+      const waiting = last.publish_at > clock();
+      if (waiting) db.prepare('DELETE FROM reports WHERE id = ?').run(last.id);
+      insertReport(jobId, report, waiting ? last.publish_at : randomPublishTime());
+    });
+    res.json(profile(req.user));
+  });
+
+  api.post('/codes', auth, async (req, res) => {
+    const codes = parseCodes(req.body.codes);
+    limit('write', req.user.id);
+    const hashes = await hashAll(codes, req.user.code_salt);
+    transaction(db, () => storeCodes(req.user.id, hashes));
+    res.json({ ok: true });
+  });
+
+  api.delete('/me', auth, (req, res) => {
+    db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+    res.clearCookie(COOKIE, { path: '/' }).json({ ok: true });
+  });
+
+  api.use((req, res, next) => next(new HttpError(404, 'not_found', 'לא נמצא.')));
+  api.use((err, req, res, next) => {
+    const status = err.status ?? 500;
+    if (status >= 500) console.error(err);
+    const message = err instanceof HttpError ? err.message : status < 500 ? 'הבקשה לא תקינה.' : 'משהו השתבש אצלנו. אפשר לנסות שוב.';
+    res.status(status).json({ code: err.code ?? 'error', error: message });
+  });
+  app.use('/api', api);
+
+  if (distDir && existsSync(join(distDir, 'index.html'))) {
+    app.use('/assets', express.static(join(distDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
+    app.use(express.static(distDir));
+    app.get('/{*path}', (req, res) => res.sendFile('index.html', { root: distDir }));
+  }
+  return app;
+}
