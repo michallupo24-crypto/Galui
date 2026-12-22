@@ -63,3 +63,22 @@ export const OFFICIAL = {
   bd: { src: 'cbs', title: "נהגי אוטובוסים וחשמליות", year: 2023, med: 14046, url: "https://www.neto.work/%D7%9E%D7%A9%D7%A8%D7%95%D7%AA/%D7%A0%D7%94%D7%92-%D7%AA-%D7%90%D7%95%D7%98%D7%95%D7%91%D7%95%D7%A1-239359/" },
   gr: { src: 'cbs', title: "גננים ומגדלים של גידולי גן ושל צמחי משתלות", year: 2023, med: 7653, url: "https://www.neto.work/%D7%9E%D7%A9%D7%A8%D7%95%D7%AA/%D7%92%D7%A0%D7%9F-237418/" },
 };
+
+// Women against men, average gross per hour, 2022, by main occupation group (not by single role).
+const GENDER_GAP = {
+  mgr: { l: 'מנהלים', f: 126.2, m: 161.5 },
+  aca: { l: 'משלח יד אקדמי', f: 96.6, m: 139.4 },
+  tec: { l: 'הנדסאים, טכנאים וסוכנים', f: 69.2, m: 90.9 },
+  sal: { l: 'מכירות ושירותים', f: 43.9, m: 56.4 },
+};
+export const GENDER_GAP_URL = 'https://www.cbs.gov.il/he/mediarelease/DocLib/2025/212/26_25_212b.pdf';
+const GROUPS = {
+  mgr: ['mk', 'rm', 'sp'],
+  aca: ['be', 'fe', 'hr', 'ac', 'lw', 'me', 'ce', 'ms', 're', 'gp', 'ns', 'ph', 'pt', 'ot', 'sl', 'vt', 'tc', 'sw', 'ps'],
+  tec: ['bk', 'by', 'mt', 'ct', 'in', 'xr', 'sa', 'fo', 'si'],
+  sal: ['ta', 'ss', 'ck'],
+};
+export function officialGap(role) {
+  const g = Object.keys(GROUPS).find((k) => GROUPS[k].includes(role));
+  return g ? { group: GENDER_GAP[g].l, pct: Math.round((1 - GENDER_GAP[g].f / GENDER_GAP[g].m) * 100) } : null;
+}

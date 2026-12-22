@@ -63,7 +63,7 @@ export function useCountUp(target) {
     const t0 = performance.now();
     let raf;
     const step = (now) => {
-      const k = Math.min(1, Math.max(0, now - t0) / 500);
+      const k = Math.min(1, Math.max(0, now - t0) / 250);
       current.current = from + (target - from) * (1 - (1 - k) ** 3);
       setShown(current.current);
       if (k < 1) raf = requestAnimationFrame(step);

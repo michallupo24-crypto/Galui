@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { DIMS, MIN_REPORTS } from '../shared/catalog.js';
+import { DIMS, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
 import { DIM_LABEL, fetchStats, label, money, rounded, shortLabel, useCountUp } from './lib.js';
-import { OFFICIAL, officialScope, officialSource } from './official.js';
+import { GENDER_GAP_URL, OFFICIAL, officialGap, officialScope, officialSource } from './official.js';
 import { Alert, Tiles } from './parts.jsx';
 
 const STATS = {
@@ -87,6 +87,7 @@ function Teaser({ s, shown, pick, onContribute }) {
 function Official({ role }) {
   const o = OFFICIAL[role];
   if (!o) return null;
+  const gap = officialGap(role);
   return (
     <section className="card official">
       <div className="row between">
@@ -94,6 +95,7 @@ function Official({ role }) {
         <div className="row">{[['חציון', o.med], ['ממוצע', o.avg]].map(([l, v]) => v && <span key={l} className="tag big">{l} <span dir="ltr">{money(v)}</span></span>)}</div>
       </div>
       <p className="small muted">ברוטו לחודש. {officialScope(o)}. מקור: {officialSource(o)} (<a href={o.url} target="_blank" rel="noreferrer">קישור</a>). הנתון לא מעורבב בדיווחים, ולא מושפע מהסינון.</p>
+      {gap && <p className="body">בקבוצת “{gap.group}” נשים הרוויחו בממוצע {gap.pct}% פחות מגברים לשעת עבודה, 2022 (<a href={GENDER_GAP_URL} target="_blank" rel="noreferrer">הלמ"ס</a>).</p>}
     </section>
   );
 }
@@ -161,22 +163,27 @@ function standing({ hist, n }, monthly) {
 function Breakdown({ s, shown, pick }) {
   const dims = DIMS.filter((d) => s.breakdown[d]?.length);
   const [chosen, setChosen] = useState('sen');
+  if (s.gender) dims.push('gender');
   if (!dims.length) return null;
   const dim = dims.includes(chosen) ? chosen : dims[0];
+  const names = { ...DIM_LABEL, gender: 'מגדר' };
+  const gap = s.gender && Math.round((1 - s.gender.f / s.gender.m) * 100);
   return (
     <section className="card">
       <div className="row between">
-        <h2 className="h2">חציון לפי {DIM_LABEL[dim]}</h2>
-        <div className="segments">{dims.map((d) => <button type="button" key={d} aria-pressed={d === dim} onClick={() => setChosen(d)}>{DIM_LABEL[d]}</button>)}</div>
+        <h2 className="h2">חציון לפי {names[dim]}</h2>
+        <div className="segments">{dims.map((d) => <button type="button" key={d} aria-pressed={d === dim} onClick={() => setChosen(d)}>{names[d]}</button>)}</div>
       </div>
-      <div className="list">
+      {dim === 'gender' && <div className="list">{[['נשים', s.gender.f], ['גברים', s.gender.m]].map(([l, v]) => <div key={l} className="line"><span>{l}</span><i /><b dir="ltr">{money(v)}</b></div>)}</div>}
+      {dim !== 'gender' && <div className="list">
         {s.breakdown[dim].map((b) => (
           <button type="button" key={b.id} className="line" onClick={() => pick(dim, b.id)}>
             <span>{label(dim, b.id)}</span><i /><span className="small muted">{b.n} דיווחים</span><b dir="ltr">{money(b.med)}</b>
           </button>
         ))}
-      </div>
-      <p className="small muted">{label('role', shown.role)}. מוצגות רק קבוצות עם {MIN_REPORTS} דיווחים ומעלה. לחיצה על שורה מסננת לפיה.</p>
+      </div>}
+      {dim === 'gender' ? <p className="small muted">{gap === 0 ? 'החציונים זהים.' : `החציון של נשים ${gap > 0 ? 'נמוך' : 'גבוה'} ב-${Math.abs(gap)}% מזה של גברים.`} זה פער גולמי: הוא לא מביא בחשבון ותק והיקף משרה. מוצג רק כשיש לפחות {MIN_PER_GENDER} דיווחים מכל צד.</p>
+        : <p className="small muted">{label('role', shown.role)}. מוצגות רק קבוצות עם {MIN_REPORTS} דיווחים ומעלה. לחיצה על שורה מסננת לפיה.</p>}
     </section>
   );
 }

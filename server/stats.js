@@ -1,4 +1,4 @@
-import { DIMS, MIN_REPORTS, OPTIONS } from '../shared/catalog.js';
+import { DIMS, MIN_PER_GENDER, MIN_REPORTS, OPTIONS } from '../shared/catalog.js';
 
 const round500 = (n) => Math.round(n / 500) * 500;
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -11,7 +11,7 @@ const quantile = (sorted, p) => {
 /** The latest published report of every job for one role. */
 export function publishedRows(db, role, { now, demo }) {
   return db.prepare(`
-    SELECT r.sen, r.edu, r.reg, r.monthly FROM reports r JOIN jobs j ON j.id = r.job_id
+    SELECT r.sen, r.edu, r.reg, r.gender, r.monthly FROM reports r JOIN jobs j ON j.id = r.job_id
     WHERE r.role = ? AND (j.demo = 0 OR ?)
       AND r.id = (SELECT MAX(id) FROM reports WHERE job_id = r.job_id AND publish_at <= ?)`)
     .all(role, demo ? 1 : 0, now);
@@ -73,6 +73,14 @@ export function histogram(sorted) {
   return { start: first * width, width, counts };
 }
 
+/** Medians of women and men in a whole role, or null. Group sizes are not given away. */
+export function genderMedians(rows) {
+  const of = (g) => rows.filter((r) => r.gender === g).map((r) => r.monthly).sort((a, b) => a - b);
+  const [f, m] = [of('f'), of('m')];
+  if (Math.min(f.length, m.length) < MIN_PER_GENDER) return null;
+  return { f: round500(quantile(f, 0.5)), m: round500(quantile(m, 0.5)) };
+}
+
 /**
  * Everything the browser may know about one combination.
  * Without `unlocked` no salary figure leaves the server, only how many reports there are.
@@ -107,5 +115,7 @@ export function combinationStats(roleRows, filters, unlocked) {
     q3: round500(quantile(s, 0.75)),
     hist: histogram(s),
     breakdown,
+    // Only for the whole role: narrowed down by filters it would describe too few people.
+    gender: DIMS.some((d) => filters[d]) ? null : genderMedians(list),
   };
 }

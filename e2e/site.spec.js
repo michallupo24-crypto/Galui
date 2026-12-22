@@ -50,6 +50,8 @@ test('visitor reports, creates an account and sees the numbers', async ({ page }
   await expect(salary).toHaveValue('35.4');
   await button(page, 'לחודש').click();
   await salary.fill('31000');
+  await button(page, 'אישה').click();
+  await expect(button(page, 'אישה')).toHaveAttribute('aria-pressed', 'true');
   await healthy(page);
   await button(page, 'המשך').click();
   await page.getByLabel('סיסמה', { exact: true }).fill(PASSWORD);
@@ -95,9 +97,16 @@ test('visitor never receives salary figures from reports', async ({ page }) => {
 test('member: people like me, chart by keyboard, shared link, comparison', async ({ page }) => {
   await signUp(page);
   await page.goto('/search');
+  await button(page, 'מגדר').click();
+  await expect(page.locator('.list div.line')).toHaveCount(2);
+  await healthy(page);
+  // The same dots move when the filter changes, instead of being drawn anew.
+  await page.locator('.dot').first().evaluate((el) => { el.dataset.same = '1'; });
   await button(page, 'אנשים כמוני').click();
   await expect(page).toHaveURL(/role=be&sen=s2/);
   await expect(page.locator('.tile.set').nth(1)).toContainText('3–5 שנים');
+  await expect(page.locator('.dot[data-same]')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'מגדר', exact: true })).toHaveCount(0);
   await page.locator('.bin').first().focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.picked')).toContainText('בטווח הזה');

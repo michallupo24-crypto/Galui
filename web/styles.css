@@ -3,7 +3,7 @@
   --muted: #5f5b57; --body: #3d3a38; --dim: #aba59b; --note: #cfc9be; --danger: #b93d25;
   --orange: #ee6136; --peach: #f7c3ae; --orange-soft: #fbe3d8; --stone: #a89d89;
   --r-s: 14px; --r-m: 20px; --r-l: 34px;
-  --display: 'Secular One', 'Rubik Variable', sans-serif; --spring: cubic-bezier(.3, 1.6, .5, 1); --pad: 40px;
+  --glide: cubic-bezier(.2, .8, .3, 1); --display: 'Secular One', 'Rubik Variable', sans-serif; --spring: cubic-bezier(.3, 1.6, .5, 1); --pad: 40px;
 }
 * { box-sizing: border-box; }
 html { background: var(--paper); }
@@ -48,7 +48,7 @@ h1 { font: 400 72px/1.02 var(--display); letter-spacing: -.015em; }
 .actions { gap: 18px; }
 .wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-.btn { border-radius: var(--r-s); padding: 9px 16px; font-weight: 600; font-size: 15px; transition: transform .2s var(--spring), opacity .2s; }
+.btn { border-radius: var(--r-s); padding: 9px 16px; font-weight: 600; font-size: 15px; transition: transform .15s var(--spring), background .12s, opacity .15s; }
 .btn:not(:disabled):hover, .chip:hover, .key:hover { transform: translateY(-2px); }
 .btn:not(:disabled):active, .chip:active, .key:active { transform: scale(.95); }
 .btn.white { background: var(--card); box-shadow: 0 2px 0 rgb(23 22 27 / .1); }
@@ -78,7 +78,7 @@ h1 { font: 400 72px/1.02 var(--display); letter-spacing: -.015em; }
 .arrow { font-size: 11px; transition: transform .25s; }
 .open .arrow { transform: rotate(180deg); }
 .tile-value { font: 400 22px/1.2 var(--display); text-wrap: balance; }
-.tray { background: var(--card); border-radius: var(--r-l); padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.tray { animation: rise .18s ease-out; background: var(--card); border-radius: var(--r-l); padding: 22px; display: flex; flex-direction: column; gap: 14px; }
 .tray-title { font: 400 21px/1.3 var(--display); }
 .tray-search { border: 0; border-radius: var(--r-s); padding: 12px 16px; background: var(--card); }
 .role-groups { display: flex; flex-direction: column; gap: 14px; max-height: 46vh; overflow-y: auto; padding: 4px; margin: -4px; }
@@ -113,6 +113,12 @@ h1 { font: 400 72px/1.02 var(--display); letter-spacing: -.015em; }
 .least[aria-pressed=true] { background: var(--orange); color: var(--ink); box-shadow: none; }
 .note.warn { color: var(--peach); font-weight: 500; }
 .least-line { position: absolute; border-left: 2px dashed var(--stone); }
+.gender { border: 0; margin: 0; padding: 0; display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.gender legend { float: inline-start; padding: 0; font-weight: 600; }
+.gender legend .muted { font-weight: 400; font-size: 14px; }
+.segments.white { background: var(--card); }
+.segments button { transition: background .12s, color .12s, transform .1s; }
+.segments button:active { transform: scale(.95); }
 .progress { display: flex; gap: 6px; }
 .progress i { width: 28px; height: 8px; border-radius: 4px; background: var(--line); transition: background .3s; }
 .progress .on { background: var(--orange); }
@@ -129,14 +135,14 @@ a { color: inherit; }
 .chart { position: relative; user-select: none; }
 .axis { position: absolute; inset-inline: 0; border-top: 2px solid var(--line); }
 .dots { position: absolute; inset-inline: 0; }
-.dot { pointer-events: none; position: absolute; border-radius: 50%; background: #d3c9b7; transform: translate(-50%, -50%); transition: left .7s cubic-bezier(.3, 1.25, .5, 1), top .7s cubic-bezier(.3, 1.25, .5, 1), opacity .4s; }
+.dot { pointer-events: none; position: absolute; border-radius: 50%; background: #d3c9b7; transform: translate(-50%, -50%); width: var(--s); height: var(--s); transition: left .25s var(--glide), top .25s var(--glide), opacity .25s, background .15s; animation: pop .25s; }
 .bin { position: absolute; top: 0; height: 100%; padding: 0; background: none; border-radius: var(--r-s); }
 .bin[aria-pressed=true] { background: var(--orange-soft); }
 .bin:not([aria-pressed=true]):hover { background: rgb(23 22 27 / .06); }
 .dot.mid { background: var(--ink); }
 .you-dot { position: absolute; z-index: 3; width: 26px; height: 26px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--orange); border: 3px solid var(--ink); box-shadow: 0 0 0 4px var(--card); pointer-events: none; }
-.mark-line { position: absolute; width: 2px; background: var(--ink); transform: translateX(-1px); transition: left .6s; }
-.mark { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left .6s; }
+.mark-line { position: absolute; width: 2px; background: var(--ink); transform: translateX(-1px); transition: left .25s var(--glide); }
+.mark { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left .25s var(--glide); }
 .mark span { background: var(--ink); color: var(--card); border-radius: var(--r-s); padding: 4px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; line-height: 1.4; }
 .mark span b { padding: 0; font-weight: 700; }
 .mark.you span, .mark-line.you { background: var(--orange); color: var(--ink); }
@@ -144,14 +150,14 @@ a { color: inherit; }
 
 .list { display: flex; flex-direction: column; }
 .line { display: flex; align-items: baseline; gap: 10px; padding: 10px 12px; border-radius: var(--r-s); background: none; text-align: right; }
-.line:hover { background: #f3f0e9; }
+button.line:hover { background: #f3f0e9; }
 .line i { flex: 1; min-width: 12px; border-bottom: 2px dotted #cfcabf; }
 .line b { font: 400 18px var(--display); min-width: 74px; text-align: right; }
 
 
 .face { flex: none; display: block; overflow: visible; }
 .eyes { transition: transform .15s ease-out; }
-.avatar { width: 34px; transition: transform .9s var(--spring); }
+.avatar { width: 34px; transition: transform .7s var(--spring); }
 .avatar.medium { width: 60px; }
 .avatar.large { width: 84px; }
 .handle-card { flex-direction: row; align-items: center; flex-wrap: wrap; }
@@ -221,13 +227,13 @@ a { color: inherit; }
 .foot nav { display: flex; gap: 20px; flex-wrap: wrap; }
 .foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .shell { min-height: 100dvh; display: flex; flex-direction: column; }
-.shell > main { width: 100%; flex: 1 0 auto; animation: rise .35s ease-out; }
+.shell > main { width: 100%; flex: 1 0 auto; animation: rise .2s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn.like-me { background: var(--orange-soft); box-shadow: 0 2px 0 rgb(23 22 27 / .1); }
 .btn.like-me[aria-pressed=true] { background: var(--orange); }
-.loading { min-height: 260px; animation: pulse 1.2s ease-in-out infinite alternate; }
+.loading { min-height: 330px; animation: pulse 1.2s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .82; } }
 
 
@@ -243,7 +249,7 @@ a { color: inherit; }
 .rank .name { font-weight: 600; line-height: 1.3; }
 .rank .name small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 .rank .meter { height: 22px; }
-.rank .meter i { display: block; height: 100%; border-radius: 8px; background: var(--orange); transform-origin: right; animation: grow .6s cubic-bezier(.2, .8, .3, 1) backwards; }
+.rank .meter i { display: block; height: 100%; border-radius: 8px; background: var(--orange); transform-origin: right; animation: grow .25s var(--glide) backwards; }
 @keyframes grow { from { transform: scaleX(0); } }
 .rank b { font: 400 18px var(--display); min-width: 78px; text-align: left; }
 
@@ -254,8 +260,8 @@ a { color: inherit; }
 .lane .name::before { content: ''; width: 18px; height: 18px; border-radius: 6px; background: var(--c); transform: rotate(-8deg); }
 .track { position: relative; height: 74px; }
 .track .rail { position: absolute; inset-inline: 0; top: 46px; border-top: 2px solid var(--line); }
-.track .band { position: absolute; top: 33px; height: 28px; border-radius: var(--r-s); background: var(--c); transition: left .5s, width .5s; }
-.track .med { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left .5s; }
+.track .band { position: absolute; top: 33px; height: 28px; border-radius: var(--r-s); background: var(--c); transition: left .25s var(--glide), width .25s var(--glide); }
+.track .med { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left .25s var(--glide); }
 .track .med b { background: var(--ink); color: var(--card); border-radius: var(--r-s); padding: 1px 10px; font: 400 16px/1.5 var(--display); white-space: nowrap; }
 .track .med::after { content: ''; box-shadow: 0 0 0 2px var(--card); width: 4px; height: 38px; background: var(--ink); }
 .track .ends { position: absolute; top: 64px; font-size: 12px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
@@ -314,16 +320,24 @@ a { color: inherit; }
 .guess .rail, .guess .miss { position: absolute; top: 88px; height: 12px; }
 .guess .rail { inset-inline: 0; background: #3b3940; }
 .guess .ends { position: absolute; top: 122px; inset-inline: 0; display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
-.guess .miss { background: var(--peach); left: calc(var(--thumb) / 2 + var(--a) * (100% - var(--thumb))); width: calc((var(--b) - var(--a)) * (100% - var(--thumb))); transform-origin: center; animation: grow .7s .1s ease-out backwards; }
+.guess .miss { background: var(--peach); left: calc(var(--thumb) / 2 + var(--a) * (100% - var(--thumb))); width: calc((var(--b) - var(--a)) * (100% - var(--thumb))); transform-origin: center; animation: grow .25s var(--glide) backwards; }
 /* The number shifts against its knob, so it never leaves the card. */
 .say { --f: calc(.2 + .6 * var(--at-p)); position: absolute; left: calc(var(--thumb) / 2 + var(--at-p) * (100% - var(--thumb))); transform: translateX(calc(var(--f) * -100%)); font: 400 40px/1 var(--display); white-space: nowrap; }
 .say.mine { --at-p: var(--p); top: 24px; color: var(--orange); }
-.say.real { --at-p: var(--r); top: 126px; color: var(--card); animation: pop .4s ease-out; }
+.say.real { --at-p: var(--r); top: 126px; color: var(--card); animation: travel .25s var(--glide); }
 .knob { position: absolute; z-index: 2; top: 94px; width: 34px; height: 34px; border-radius: 50%; transform: translate(-50%, -50%); left: calc(var(--thumb) / 2 + var(--at-p) * (100% - var(--thumb))); }
 .knob.mine { --at-p: var(--p); background: var(--orange); }
-.knob.real { --at-p: var(--r); background: var(--card); animation: pop .4s ease-out; }
+.knob.real { --at-p: var(--r); background: var(--card); animation: travel .25s var(--glide); }
 .guess input:hover:not(:disabled) ~ .knob.mine { width: 40px; height: 40px; }
 .guess input:focus-visible ~ .knob.mine { outline: 3px solid var(--card); outline-offset: 3px; }
+/* The answer sets off from the guess. The orange knob glides, except while it is being dragged. */
+@keyframes travel { from { opacity: .3; left: calc(var(--thumb) / 2 + var(--p) * (100% - var(--thumb))); } }
+.say.mine, .knob.mine { transition: left .2s var(--glide), transform .2s var(--glide), width .15s, height .15s; }
+.guess input:active ~ :is(.say, .knob).mine { transition: none; }
+.face.jump { animation: jump .45s var(--glide); }
+.face.shake { animation: shake .4s ease-out; }
+@keyframes jump { 35% { transform: translateY(-14px) rotate(-5deg); } 70% { transform: translateY(2px) scale(1.05, .94); } }
+@keyframes shake { 20%, 60% { transform: rotate(-7deg); } 40%, 80% { transform: rotate(6deg); } }
 @keyframes pop { from { opacity: 0; } }
 
 .game .link { color: var(--card); }

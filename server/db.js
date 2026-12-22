@@ -47,6 +47,10 @@ export function openDb(path) {
   // secure_delete: a deleted account's salary is overwritten, not just unlinked.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;');
   db.exec(SCHEMA);
+  // Columns added after the first version; existing databases get them here.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('reports') WHERE name = 'gender'").get()) {
+    db.exec("ALTER TABLE reports ADD COLUMN gender TEXT NOT NULL DEFAULT ''");
+  }
   if (path !== ':memory:') chmodSync(path, 0o600); // WAL files inherit this mode
   return db;
 }

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  CODE_COUNT, CODE_RE, DIMS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, ROLES, isHandle, passwordScore, toMonthly,
+  CODE_COUNT, CODE_RE, DIMS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, ROLES, isHandle, passwordScore, toMonthly,
 } from '../shared/catalog.js';
 import { transaction } from './db.js';
 import { combinationStats, peerFilters, publishedRows } from './stats.js';
@@ -27,11 +27,13 @@ function parseReport(b) {
   if (!isOption('edu', r.edu)) throw bad('נשאר לבחור השכלה.');
   const reg = r.reg || '';
   if (reg && !isOption('reg', reg)) throw bad('האזור לא מוכר.');
+  const gender = r.gender || '';
+  if (gender && !GENDERS.some((g) => g.id === gender)) throw bad('המגדר לא מוכר.');
   if (!['month', 'year', 'hour'].includes(r.period)) throw bad('תקופת השכר לא מוכרת.');
   if (typeof r.salary !== 'number' || Math.round(r.salary * 100) / 100 !== r.salary) throw bad('נשאר להזין את השכר.');
   const monthly = Math.round(toMonthly(r.salary, r.period));
   if (monthly < MONTHLY_MIN || monthly > MONTHLY_MAX) throw bad('הסכום לא נראה כמו שכר חודשי ברוטו. כדאי לבדוק את הסכום ואת התקופה.');
-  return { role: r.role, sen: r.sen, edu: r.edu, reg, salary: r.salary, period: r.period, monthly };
+  return { role: r.role, sen: r.sen, edu: r.edu, reg, gender, salary: r.salary, period: r.period, monthly };
 }
 function parsePassword(p) {
   if (typeof p !== 'string' || p.length > 200 || passwordScore(p) < 2) throw bad('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.');
@@ -97,9 +99,9 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   const latest = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC LIMIT 1');
   const jobsOf = (userId) => db.prepare('SELECT id FROM jobs WHERE user_id = ? ORDER BY id').all(userId).map(({ id }) => {
     const [last, ...older] = historyOf.all(id);
-    const { role, sen, edu, reg, salary, period, monthly, created_month, publish_at } = last;
+    const { role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at } = last;
     return {
-      id, role, sen, edu, reg, salary, period, monthly, month: created_month, pending: publish_at > clock(),
+      id, role, sen, edu, reg, gender, salary, period, monthly, month: created_month, pending: publish_at > clock(),
       history: older.map((r) => ({ role: r.role, monthly: r.monthly, month: r.created_month })),
     };
   });
@@ -110,8 +112,8 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   });
 
   const insertReport = (jobId, r, publishAt) => db.prepare(`INSERT INTO reports
-    (job_id, role, sen, edu, reg, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run(jobId, r.role, r.sen, r.edu, r.reg, r.salary, r.period, r.monthly, month(), publishAt);
+    (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(jobId, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.period, r.monthly, month(), publishAt);
   // Published 2–7 days later, so a new dot cannot be matched to the moment someone reported.
   const randomPublishTime = () => clock() + randomInt(2 * DAY, 7 * DAY);
   const addJob = (userId, r) => {

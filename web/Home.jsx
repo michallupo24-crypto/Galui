@@ -16,15 +16,16 @@ const deal = () => {
   return Array.from({ length: ROUNDS }, () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
 };
 const off = ({ guess, real }) => Math.abs(guess - real) / real;
+const isExact = (r) => off(r) <= 0.05;
 const isClose = (r) => off(r) <= 0.15;
 function verdict(r) {
-  if (off(r) <= 0.05) return 'בול!';
+  if (isExact(r)) return 'בול!';
   if (isClose(r)) return 'קרוב מאוד';
   return r.guess < r.real ? 'יותר ממה שחשבת' : 'פחות ממה שחשבת';
 }
 
 /** Guess the median salary of five jobs. */
-function Game({ say }) {
+function Game({ say, celebrate }) {
   const [roles, setRoles] = useState(deal);
   const [done, setDone] = useState([]);
   const [guess, setGuess] = useState(START);
@@ -40,7 +41,7 @@ function Game({ say }) {
   const last = done.at(-1);
   const submit = (e) => {
     e.preventDefault();
-    if (shown) { setShown(false); setGuess(START); } else { setDone([...done, { role, guess, real }]); setShown(true); }
+    if (shown) { setShown(false); setGuess(START); } else { const r = { role, guess, real }; setDone([...done, r]); setShown(true); if (isExact(r)) celebrate(); }
   };
 
   return (
@@ -50,7 +51,7 @@ function Game({ say }) {
         <div aria-hidden="true">{roles.map((r, i) => <i key={r} className={i <= round ? 'on' : ''} />)}</div>
       </div>
       <div className="question">
-        <Face speaks look={at(guess) * 2 - 1} mood={!shown ? 'think' : isClose(last) ? 'happy' : 'wow'} />
+        <Face key={`${round}-${shown}`} className={!shown ? '' : isClose(last) ? 'jump' : 'shake'} speaks look={at(guess) * 2 - 1} mood={!shown ? 'think' : isClose(last) ? 'happy' : 'wow'} />
         <div aria-live="polite">
           <span className="note">{shown ? label('role', role) : 'כמה מרוויחים בתפקיד'}</span>
           <h2>{shown ? verdict(last) : label('role', role)}</h2>
@@ -84,7 +85,7 @@ function Score({ results, again, say }) {
   return (
     <section className="device game score" aria-label="התוצאה">
       <div className="question">
-        <Face speaks mood={close >= 2 ? 'happy' : 'wow'} />
+        <Face className={close >= 2 ? 'jump' : 'shake'} speaks mood={close >= 2 ? 'happy' : 'wow'} />
         <div role="status"><span className="note">{low >= 4 ? 'רוב הניחושים היו נמוכים מהמציאות' : low <= 1 ? 'רוב הניחושים היו גבוהים מהמציאות' : 'לפעמים גבוה, לפעמים נמוך'}</span><h2>{close} מתוך {ROUNDS} ניחושים קרובים</h2></div>
       </div>
       <ul className="results">
@@ -98,12 +99,12 @@ function Score({ results, again, say }) {
   );
 }
 
-export default function Home({ member, onContribute, link, say }) {
+export default function Home({ member, onContribute, link, say, celebrate }) {
   return (
     <main className="page home">
       <header className="head"><h1>כמה מרוויחים?</h1><p className="lead">חמישה תפקידים, חמישה ניחושים. נראה כמה קרוב מגיעים.</p></header>
       <div>
-        <Game say={say} />
+        <Game say={say} celebrate={celebrate} />
         <p className="small muted source">חציון ברוטו לחודש, {SOURCE.year}. {officialScope(SOURCE)}. מקור: {officialSource(SOURCE)}.</p>
       </div>
       <section className="join">

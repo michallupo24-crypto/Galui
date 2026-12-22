@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { toMonthly } from '../shared/catalog.js';
+import { GENDERS, MIN_PER_GENDER, toMonthly } from '../shared/catalog.js';
 import { minWageFor } from '../shared/minwage.js';
 import { DIM_LABEL, exact, rounded } from './lib.js';
 import { Alert, Tiles } from './parts.jsx';
 
-export const BLANK = { role: '', sen: '', edu: '', reg: '', salary: '', period: 'month' };
+export const BLANK = { role: '', sen: '', edu: '', reg: '', gender: '', salary: '', period: 'month' };
 export const toReport = (f) => ({ ...f, reg: f.reg === '-' ? '' : f.reg, salary: Number(f.salary) });
 const typed = (text) => {
   const [whole, ...rest] = text.replace(/[^\d.]/g, '').split('.');
@@ -61,6 +61,11 @@ export default function Contribute({ mode, form, setForm, onNext, onBack }) {
             <button type="button" className="least" aria-pressed={isLeast} onClick={() => set({ salary: isLeast ? '' : String(least) })}>שכר מינימום</button></div>
           <span className={`note ${below ? 'warn' : ''}`} role="status">{hint}</span>
         </section>
+        <fieldset className="gender">
+          <legend>מגדר <span className="muted">לא חובה</span></legend>
+          <div className="segments white">{GENDERS.map((g) => <button type="button" key={g.id} aria-pressed={form.gender === g.id} onClick={() => set({ gender: form.gender === g.id ? '' : g.id })}>{g.l}</button>)}</div>
+          <span className="small muted">משמש רק להשוואת החציון של נשים וגברים בתפקיד, כשיש לפחות {MIN_PER_GENDER} דיווחים מכל צד.</span>
+        </fieldset>
         <div className="row between">
           <div className="row"><div className="progress" aria-hidden="true">{done.map((d, i) => <i key={i} className={d ? `on p${i}` : ''} />)}</div><span className="small muted">{count < 4 ? `${count} מתוך 4 חלקי חובה` : 'הכול מוכן'}</span></div>
           <div className="row actions"><button type="button" className="link" onClick={onBack}>{mode === 'new' ? 'ביטול' : 'חזרה'}</button><button type="submit" className={`btn primary ${count < 4 ? 'faint' : ''}`} disabled={busy}>{nextLabel}</button></div>

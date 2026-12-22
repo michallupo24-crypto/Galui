@@ -21,17 +21,19 @@ function rng(seed) {
 export function seedDemo(db, perRole = 160) {
   if (db.prepare('SELECT 1 FROM jobs WHERE demo = 1').get()) return;
   const rand = rng(11);
+  const coin = rng(7);
   const pick = (n) => Math.floor(rand() * n);
   const job = db.prepare('INSERT INTO jobs (demo) VALUES (1)');
-  const report = db.prepare(`INSERT INTO reports (job_id, role, sen, edu, reg, salary, period, monthly, created_month, publish_at)
-    VALUES (?,?,?,?,?,?,'month',?,'2026-01',0)`);
+  const report = db.prepare(`INSERT INTO reports (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at)
+    VALUES (?,?,?,?,?,?,?,'month',?,'2026-01',0)`);
   transaction(db, () => {
     for (const [role, base] of Object.entries(BASE)) {
       for (let i = 0; i < perRole; i += 1) {
         const s = pick(5); const e = EDU_PICK[pick(9)]; const r = pick(6);
         const noise = 1 + (rand() + rand() + rand() - 1.5) * 0.3;
-        const salary = Math.round(base * SEN_F[s] * EDU_F[e] * REG_F[r] * noise);
-        report.run(job.run().lastInsertRowid, role, SEN[s].id, EDU[e].id, REG[r].id, salary, salary);
+        const gender = coin() < 0.5 ? 'f' : 'm';
+        const salary = Math.round((gender === 'f' ? 0.94 : 1.06) * base * SEN_F[s] * EDU_F[e] * REG_F[r] * noise);
+        report.run(job.run().lastInsertRowid, role, SEN[s].id, EDU[e].id, REG[r].id, gender, salary, salary);
       }
     }
   });

@@ -99,6 +99,9 @@ export const REG = [
   { id: 'r4', l: 'חיפה והצפון' },
   { id: 'r5', l: 'דרום' },
 ];
+/** Optional, never a filter: only used to compare the medians of women and men. */
+export const GENDERS = [{ id: 'f', l: 'אישה' }, { id: 'm', l: 'גבר' }, { id: 'x', l: 'אחר' }];
+export const MIN_PER_GENDER = 10;
 export const OPTIONS = { role: ROLES, sen: SEN, edu: EDU, reg: REG };
 export const DIMS = ['sen', 'edu', 'reg'];
 

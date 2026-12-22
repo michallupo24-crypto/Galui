@@ -31,8 +31,9 @@ export default function App() {
   const [report, setReport] = useState(null);
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState('');
-  const [party, setParty] = useState(false);
+  const [party, setParty] = useState(0);
   const toastTimer = useRef();
+  const partyTimer = useRef();
 
   const say = useCallback((text) => { clearTimeout(toastTimer.current); setToast(text); toastTimer.current = setTimeout(() => setToast(''), 3200); }, []);
   const go = useCallback((to, { replace = false, query = '' } = {}) => {
@@ -72,7 +73,7 @@ export default function App() {
   const startNew = () => { setMode('new'); go('/report'); };
   const startUpdate = (j) => {
     setMode('update'); setJobId(j.id);
-    setForm({ role: j.role, sen: j.sen, edu: j.edu, reg: j.reg || '-', salary: String(j.salary), period: j.period }); go('/report');
+    setForm({ role: j.role, sen: j.sen, edu: j.edu, reg: j.reg || '-', gender: j.gender, salary: String(j.salary), period: j.period }); go('/report');
   };
   const startAdd = () => { setMode('add'); setForm(BLANK); go('/report'); };
 
@@ -82,10 +83,11 @@ export default function App() {
     clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/search', { replace: true });
     say(mode === 'add' ? 'המשרה נוספה ותתפרסם בתוך שבוע.' : 'נשמר. העדכון יתפרסם בתוך שבוע.');
   };
+  const celebrate = () => { clearTimeout(partyTimer.current); setParty((n) => n + 1); partyTimer.current = setTimeout(() => setParty(0), 3200); };
   const create = async (account) => {
     enter(await api('POST', '/signup', { ...account, report }));
     say('הדיווח נשמר ויתפרסם בתוך שבוע.');
-    setParty(true); setTimeout(() => setParty(false), 3200);
+    celebrate();
   };
   const link = (to) => ({
     href: to,
@@ -112,7 +114,7 @@ export default function App() {
         {flow && <span className="flow">{flow}</span>}
       </div></header>
 
-      {screen === '/' && <Home member={member} onContribute={startNew} link={link} say={say} />}
+      {screen === '/' && <Home member={member} onContribute={startNew} link={link} say={say} celebrate={celebrate} />}
       {screen === '/search' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={startNew} say={say}
         onCompare={(role) => { const next = compared.includes(role) || compared.length === 3 ? [role] : [...compared, role]; setCompared(next); go('/compare', { query: `?r=${next.join(',')}` }); }} />}
       {screen === '/roles' && <Roles onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/search', { query: filterQuery(f) }); }} />}
@@ -132,7 +134,7 @@ export default function App() {
       {drawer && member && <Drawer me={me} maxJobs={MAX_JOBS} toast={say} onClose={() => setDrawer(false)} onUpdate={startUpdate} onAdd={startAdd}
         onLogout={async () => { await api('POST', '/logout'); leave(); }} onLogoutAll={async () => { await api('POST', '/logout-all'); leave(); say('התנתקת מכל המכשירים.'); }}
         onDeleted={() => { leave(); say('החשבון והדיווחים נמחקו.'); }} />}
-      {party && <Confetti />}
+      {party > 0 && <Confetti key={party} />}
       <div className="toast-region" role="status">{toast && <div className="toast">{toast}</div>}</div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { MIN_REPORTS } from '../shared/catalog.js';
+import { MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
 
 export default function Privacy() {
   return (
@@ -7,7 +7,7 @@ export default function Privacy() {
       <div className="prose">
         <section className="card"><h2 className="h2">מה נשמר</h2><ul>
           <li>שם משתמש אקראי, וגרסה מוצפנת חד-כיוונית של הסיסמה ושל קודי השחזור.</li>
-          <li>הדיווחים: תפקיד, ותק, השכלה, אזור אם צוין, והשכר.</li>
+          <li>הדיווחים: תפקיד, ותק, השכלה, אזור ומגדר אם צוינו, והשכר.</li>
           <li>חודש ההצטרפות וחודש הדיווח, בלי יום ושעה.</li>
           <li>עוגייה אחת, שנחוצה כדי להישאר מחוברים. אין עוגיות מעקב ואין כלי ניתוח של צד שלישי.</li>
         </ul></section>
@@ -18,6 +18,7 @@ export default function Privacy() {
         <section className="card"><h2 className="h2">מה אחרים רואים</h2><ul>
           <li>סיכומים וטווחי שכר של קבוצות, רק כשיש לפחות {MIN_REPORTS} דיווחים. לא רואים דיווח עם הפרטים שלו, ולא את שמות המשתמשים.</li>
           <li>אם אפשר לחשב קבוצה קטנה על ידי חיסור, מוסתרת גם קבוצה נוספת.</li>
+          <li>מגדר לא מופיע כסינון. מוצג רק החציון של נשים ושל גברים בתפקיד, כשיש לפחות {MIN_PER_GENDER} דיווחים מכל צד.</li>
           <li>דיווח חדש נכנס לנתונים אחרי השהיה אקראית של יומיים עד שבוע.</li>
         </ul></section>
         <section className="card"><h2 className="h2">מה אנחנו לא יכולים להבטיח</h2><ul>

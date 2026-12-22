@@ -18,7 +18,7 @@ export default function Chart({ hist, q1, q3, marks }) {
   const [ref, width] = useWidth();
   const [settled, setSettled] = useState(false);
   const [sel, setSel] = useState(null);
-  useEffect(() => { const t = setTimeout(() => setSettled(true), 250); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setSettled(true), 60); return () => clearTimeout(t); }, []);
   useEffect(() => setSel(null), [hist]);
 
   const h = hist;
@@ -40,7 +40,7 @@ export default function Chart({ hist, q1, q3, marks }) {
     const value = h.start + (i + 0.5) * h.width;
     const kind = value >= q1 && value <= q3 ? 'mid' : '';
     return Array.from({ length: n }, (_, k) => ({
-      key: `${i}-${k}`, i, kind, x: pct(value), y: chartH / 2 + Math.ceil(k / 2) * (k % 2 ? -1 : 1) * step,
+      i, kind, x: pct(value), y: chartH / 2 + Math.ceil(k / 2) * (k % 2 ? -1 : 1) * step,
     }));
   });
 
@@ -84,8 +84,8 @@ export default function Chart({ hist, q1, q3, marks }) {
               onClick={() => setSel(sel === i ? null : i)} style={{ left: `${pct(h.start + i * h.width)}%`, width: `${(h.width / (hi - lo)) * 100}%` }} />
           ))}
           {dots.map((d, n) => (
-            <span key={d.key} className={`dot ${d.kind}`}
-              style={{ left: `${settled ? d.x : 50}%`, top: settled ? d.y : chartH / 2, width: size, height: size, opacity: settled ? 1 : 0, transitionDelay: `${settled ? 0 : Math.round((n * 400) / dots.length)}ms` }} />
+            <span key={n} className={`dot ${d.kind}`}
+              style={{ left: `${settled ? d.x : 50}%`, top: settled ? d.y : chartH / 2, '--s': `${size}px`, opacity: settled ? 1 : 0, transitionDelay: `${settled ? 0 : Math.round((n * 180) / dots.length)}ms` }} />
           ))}
           {you && <span className="you-dot" style={{ left: `${you.x}%`, top: chartH / 2 }} />}
         </div>

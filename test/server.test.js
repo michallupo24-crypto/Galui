@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../server/app.js';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDb } from '../server/db.js';
 import { seedDemo } from '../server/demo.js';
-import { combinationStats, histogram, peerFilters, visibleValues } from '../server/stats.js';
+import { combinationStats, genderMedians, histogram, peerFilters, visibleValues } from '../server/stats.js';
 import { DIMS, OPTIONS } from '../shared/catalog.js';
 import { MIN_WAGES, minWage, minWageFor } from '../shared/minwage.js';
 import { OFFICIAL } from '../web/official.js';
@@ -252,4 +256,36 @@ test('salaries may have agorot, but nothing finer', async (t) => {
   assert.equal(ok.body.jobs[0].salary, 35.4);
   assert.equal(ok.body.jobs[0].monthly, 6443);
   assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, salary: 28000.123 } }))).status, 400);
+});
+
+test('women and men: medians only, from 10 on each side, never within a filter', () => {
+  const women = rows(10, { gender: 'f' }); const men = rows(10, { gender: 'm' });
+  assert.equal(genderMedians([...women, ...men.slice(1)]), null);
+  const list = [...women, ...men.map((r) => ({ ...r, monthly: r.monthly + 2000 })), ...rows(2, { gender: 'x' })];
+  assert.deepEqual(combinationStats(list, {}, true).gender, { f: 23000, m: 25000 });
+  assert.equal(combinationStats(list, { sen: 's2' }, true).gender, null);
+  assert.equal('gender' in combinationStats(list, {}, false), false);
+});
+
+test('gender is optional, checked, and returned to its owner', async (t) => {
+  const { client } = await start(t);
+  assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, gender: 'f' } }))).body.jobs[0].gender, 'f');
+  assert.equal((await client()('POST', '/signup', account())).body.jobs[0].gender, '');
+  assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, gender: 'q' } }))).status, 400);
+});
+
+test('a database from before the gender question still opens, with its reports', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'galui-'));
+  const path = join(dir, 'old.db');
+  const old = new DatabaseSync(path);
+  old.exec(`CREATE TABLE reports (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, role TEXT NOT NULL, sen TEXT NOT NULL, edu TEXT NOT NULL,
+    reg TEXT NOT NULL DEFAULT '', salary INTEGER NOT NULL, period TEXT NOT NULL, monthly INTEGER NOT NULL, created_month TEXT NOT NULL, publish_at INTEGER NOT NULL);
+    INSERT INTO reports VALUES (1, 1, 'be', 's2', 'e2', '', 28000, 'month', 28000, '2026-01', 0)`);
+  old.close();
+  for (let i = 0; i < 2; i += 1) {
+    const db = openDb(path);
+    assert.deepEqual({ ...db.prepare('SELECT gender, salary FROM reports').get() }, { gender: '', salary: 28000 });
+    db.close();
+  }
+  rmSync(dir, { recursive: true });
 });
