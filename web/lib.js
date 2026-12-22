@@ -84,3 +84,13 @@ export function useWidth() {
   }, []);
   return [ref, width];
 }
+
+export function useInterval(fn, ms, active) {
+  const saved = useRef(fn);
+  useEffect(() => { saved.current = fn; });
+  useEffect(() => {
+    if (!active || reducedMotion()) return undefined;
+    const id = setInterval(() => saved.current(), ms);
+    return () => clearInterval(id);
+  }, [ms, active]);
+}
