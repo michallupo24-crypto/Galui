@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DIMS, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
-import { DIM_LABEL, api, label, money, rounded, shortLabel, useCountUp, useInterval } from './lib.js';
-import { OFFICIAL } from './official.js';
+import { DIM_LABEL, fetchStats, label, money, rounded, shortLabel, useCountUp, useInterval } from './lib.js';
+import { OFFICIAL, officialScope, officialSource } from './official.js';
 import { Alert, Tiles } from './parts.jsx';
 
 const STATS = {
@@ -19,26 +19,22 @@ const FACTS = [
   ['מעוגל ומושהה', 'הסכומים מעוגלים, ודיווח חדש מתפרסם אחרי השהיה אקראית של יומיים עד שבוע.', 'mint'],
 ];
 
-export default function Search({ filters, setFilters, jobs, member, onContribute }) {
+export default function Search({ filters, setFilters, chosen, jobs, member, onContribute, onCompare, say }) {
   const [open, setOpen] = useState(null);
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(chosen);
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const cache = useRef(new Map());
 
   useInterval(() => {
     const i = FEATURED.indexOf(filters.role);
-    setFilters({ ...filters, role: FEATURED[(i + 1) % FEATURED.length] });
+    setFilters({ ...filters, role: FEATURED[(i + 1) % FEATURED.length] }, false);
   }, 2800, !member && !touched && !open);
 
   useEffect(() => {
-    const key = `/stats?${new URLSearchParams(filters)}`;
-    const show = (stats) => { setErr(''); setData({ filters, stats }); };
-    if (cache.current.has(key)) { show(cache.current.get(key)); return undefined; }
     let live = true;
-    api('GET', key).then(
-      (stats) => { cache.current.set(key, stats); if (live) show(stats); },
+    fetchStats(filters).then(
+      (stats) => { if (live) { setErr(''); setData({ filters, stats }); } },
       (e) => { if (live) setErr(e.message); },
     );
     return () => { live = false; };
@@ -50,6 +46,11 @@ export default function Search({ filters, setFilters, jobs, member, onContribute
   // Text about the numbers follows the filters they were fetched for.
   const shown = data?.filters;
   const mine = member && shown && jobs.find((j) => j.role === shown.role);
+  const peers = member && jobs.find((j) => j.role === filters.role)?.peers;
+  const amongPeers = peers && DIMS.every((d) => (filters[d] || '') === peers[d]);
+  const share = async () => {
+    try { await navigator.clipboard.writeText(window.location.href); say('הקישור לחיפוש הועתק.'); } catch { say('לא הצלחנו להעתיק. אפשר להעתיק משורת הכתובת.'); }
+  };
 
   return (
     <main className="page">
@@ -58,17 +59,35 @@ export default function Search({ filters, setFilters, jobs, member, onContribute
         <h1>כמה מרוויחים?</h1>
       </header>
       <Tiles values={filters} open={open} setOpen={(k) => { setOpen(k); setTouched(true); }} pick={pick} />
+      <div className="toolbar">
+        {peers && <button type="button" className="btn yellow-soft" aria-pressed={!!amongPeers} onClick={() => { setOpen(null); setFilters(amongPeers ? { ...filters, sen: '', edu: '', reg: '' } : { ...filters, ...peers }); }}>{amongPeers ? '✓ ' : ''}אנשים כמוני</button>}
+        <button type="button" className="btn white" onClick={() => onCompare(filters.role)}>השוואה לתפקיד אחר</button>
+        {touched && <button type="button" className="btn white" onClick={share}>העתקת קישור</button>}
+      </div>
+      {!s && !err && <div className="device loading" role="status" aria-label="טוען" />}
       {err && <div className="card"><Alert>{err}</Alert><button type="button" className="btn soft start" onClick={() => setAttempt(attempt + 1)}>לנסות שוב</button></div>}
       {!err && s?.enough && !s.locked && <Results s={s} shown={shown} mine={mine} pick={pick} clear={clear} />}
       {!err && s && !member && <Teaser s={s} shown={shown} pick={pick} onContribute={onContribute} />}
       {!err && s && !s.enough && member && <TooFew shown={shown} pick={pick} mine={mine} />}
       {!err && s && <Official role={shown.role} />}
+      {!member && <Steps />}
       {!member && (
         <div className="facts">{FACTS.map(([t, d, c]) => <div key={c} className={`fact ${c}`}><h2>{t}</h2><p>{d}</p></div>)}</div>
       )}
     </main>
   );
 }
+
+const STEPS = [
+  ['ממלאים ארבעה אריחים', 'תפקיד, ותק, השכלה ושכר ברוטו. אזור רק אם רוצים.'],
+  ['מקבלים שם אקראי', 'בלי מייל ובלי טלפון. סיסמה וקודי שחזור, וזהו.'],
+  ['רואים את התמונה', 'איפה השכר שלך עומד, ומול אנשים עם ותק והשכלה דומים.'],
+];
+const Steps = () => (
+  <section className="steps" aria-label="איך זה עובד">
+    {STEPS.map(([t, d], i) => <div key={t}><span className={`step n${i}`} aria-hidden="true">{i + 1}</span><div><h2>{t}</h2><p>{d}</p></div></div>)}
+  </section>
+);
 
 function Teaser({ s, shown, pick, onContribute }) {
   return (
@@ -95,9 +114,6 @@ function Teaser({ s, shown, pick, onContribute }) {
     </>
   );
 }
-
-const officialSource = (o) => (o.src === 'cbs' ? 'הלמ"ס, כפי שצוטט באתר NETO' : 'משרד האוצר');
-const officialScope = (o) => (o.src === 'cbs' ? 'שכירים בני 25 ומעלה בכל המשק, כולל משרות חלקיות' : `${o.body}, בחישוב למשרה מלאה`);
 
 /** Public figures, so visitors see them too. Kept apart from the reports: a different population and year. */
 function Official({ role }) {

@@ -3,6 +3,9 @@
 // cbs: employees aged 25+, part-time included; CBS table 2.3 as quoted by NETO.
 // mof: public sector only, per full-time position; Ministry of Finance.
 // Roles without a matching occupation are left out on purpose.
+export const officialSource = (o) => (o.src === 'cbs' ? 'הלמ"ס, כפי שצוטט באתר NETO' : 'משרד האוצר');
+export const officialScope = (o) => (o.src === 'cbs' ? 'שכירים בני 25 ומעלה בכל המשק, כולל משרות חלקיות' : `${o.body}, בחישוב למשרה מלאה`);
+
 export const OFFICIAL = {
   be: { src: 'cbs', title: "מתכנתים", year: 2023, med: 31511, url: "https://www.neto.work/%D7%AA%D7%A2%D7%A8%D7%99%D7%A3-%D7%9E%D7%AA%D7%9B%D7%A0%D7%AA-%D7%A2%D7%A6%D7%9E%D7%90%D7%99/" },
   fe: { src: 'cbs', title: "מתכנתים", year: 2023, med: 31511, url: "https://www.neto.work/%D7%AA%D7%A2%D7%A8%D7%99%D7%A3-%D7%9E%D7%AA%D7%9B%D7%A0%D7%AA-%D7%A2%D7%A6%D7%9E%D7%90%D7%99/" },

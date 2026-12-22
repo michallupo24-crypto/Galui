@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 // Privacy by omission: no name, e-mail, phone, IP or exact signup time is stored.
@@ -47,6 +47,7 @@ export function openDb(path) {
   // secure_delete: a deleted account's salary is overwritten, not just unlinked.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;');
   db.exec(SCHEMA);
+  if (path !== ':memory:') chmodSync(path, 0o600); // WAL files inherit this mode
   return db;
 }
 

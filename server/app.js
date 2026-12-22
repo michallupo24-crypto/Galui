@@ -3,12 +3,12 @@ import { existsSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  CODE_COUNT, CODE_RE, DIMS, MAX_JOBS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, isHandle, passwordScore, toMonthly,
+  CODE_COUNT, CODE_RE, DIMS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, ROLES, isHandle, passwordScore, toMonthly,
 } from '../shared/catalog.js';
 import { transaction } from './db.js';
-import { combinationStats, publishedRows } from './stats.js';
+import { combinationStats, peerFilters, publishedRows } from './stats.js';
 import {
-  COOKIE, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
+  cookieName, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
 } from './auth.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -45,6 +45,7 @@ function parseCodes(c) {
 
 export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, clock = Date.now }) {
   const app = express();
+  const COOKIE = cookieName(secureCookies);
   app.disable('x-powered-by');
   app.set('trust proxy', trustProxy);
   app.use((req, res, next) => {
@@ -52,15 +53,25 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
       'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      ...(secureCookies && { 'Strict-Transport-Security': 'max-age=31536000' }),
     });
     next();
   });
 
   const api = express.Router();
+  // Browsers say where a request comes from; nothing but our own pages may change anything.
+  api.use((req, res, next) => {
+    const site = req.headers['sec-fetch-site'];
+    if (req.method !== 'GET' && site && site !== 'same-origin') return next(new HttpError(403, 'cross_site', 'הבקשה לא הגיעה מהאתר.'));
+    return next();
+  });
   api.use(express.json({ limit: '10kb' }));
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    req.token = sessionToken(req);
+    req.token = sessionToken(req, COOKIE);
     req.user = sessionUser(db, req.token, clock());
     req.body ??= {};
     next();
@@ -71,6 +82,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     loginIp: limiter(30, 15 * MINUTE),
     loginHandle: limiter(10, 15 * MINUTE),
     write: limiter(30, 60 * MINUTE),
+    read: limiter(300, MINUTE),
   };
   const limit = (name, key) => {
     if (!limits[name](key, clock())) throw new HttpError(429, 'too_many', 'יותר מדי ניסיונות. אפשר לנסות שוב בעוד כמה דקות.');
@@ -81,12 +93,21 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   const startSession = (res, userId) => res.cookie(COOKIE, createSession(db, userId, clock()), cookieOptions(secureCookies));
   const month = () => new Date(clock()).toISOString().slice(0, 7);
 
+  const historyOf = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC');
   const latest = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC LIMIT 1');
   const jobsOf = (userId) => db.prepare('SELECT id FROM jobs WHERE user_id = ? ORDER BY id').all(userId).map(({ id }) => {
-    const { role, sen, edu, reg, salary, period, monthly, created_month, publish_at } = latest.get(id);
-    return { id, role, sen, edu, reg, salary, period, monthly, month: created_month, pending: publish_at > clock() };
+    const [last, ...older] = historyOf.all(id);
+    const { role, sen, edu, reg, salary, period, monthly, created_month, publish_at } = last;
+    return {
+      id, role, sen, edu, reg, salary, period, monthly, month: created_month, pending: publish_at > clock(),
+      history: older.map((r) => ({ role: r.role, monthly: r.monthly, month: r.created_month })),
+    };
   });
-  const profile = (user) => ({ user: { handle: user.handle, since: user.created_month }, jobs: jobsOf(user.id), demo });
+  const profile = (user) => ({
+    user: { handle: user.handle, since: user.created_month },
+    jobs: jobsOf(user.id).map((j) => ({ ...j, peers: peerFilters(publishedRows(db, j.role, { now: clock(), demo }), j) })),
+    demo,
+  });
 
   const insertReport = (jobId, r, publishAt) => db.prepare(`INSERT INTO reports
     (job_id, role, sen, edu, reg, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
@@ -109,7 +130,19 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
 
   api.get('/me', (req, res) => res.json(req.user ? profile(req.user) : { user: null, jobs: [], demo }));
 
+  // How many reports each role has; roles below the minimum are left out.
+  api.get('/roles', (req, res) => {
+    limit('read', address(req));
+    const counts = {};
+    for (const { id } of ROLES) {
+      const n = publishedRows(db, id, { now: clock(), demo }).length;
+      if (n >= MIN_REPORTS) counts[id] = n;
+    }
+    res.json({ counts });
+  });
+
   api.get('/stats', (req, res) => {
+    limit('read', address(req));
     const { role } = req.query;
     if (!isOption('role', role)) throw bad('התפקיד לא מוכר.');
     const filters = {};
@@ -156,6 +189,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     // Hash even for unknown handles, so timing does not reveal which exist.
     const hash = await slowHash(password, user?.pass_salt ?? newSalt());
     if (!user || !same(hash, user.pass_hash)) throw new HttpError(401, 'credentials', 'שם המשתמש או הסיסמה לא נכונים.');
+    limits.loginHandle.forget(user.handle);
     startSession(res, user.id);
     res.json(profile(user));
   });
@@ -170,7 +204,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
       const { changes } = db.prepare('DELETE FROM recovery_codes WHERE user_id = ? AND hash = ?').run(user.id, codeHash);
       if (!changes) return false;
       db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ? WHERE id = ?').run(passSalt, passHash, user.id);
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+      dropAllSessions(user.id);
       return true;
     });
     if (!used) throw new HttpError(401, 'credentials', 'שם המשתמש או קוד השחזור לא נכונים.');
@@ -178,9 +212,34 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     res.json(profile(user));
   });
 
+  const clearSession = (res) => res.clearCookie(COOKIE, { path: '/', secure: secureCookies, httpOnly: true, sameSite: 'lax' });
+  const dropAllSessions = (userId) => db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+
   api.post('/logout', (req, res) => {
     if (req.token) dropSession(db, req.token);
-    res.clearCookie(COOKIE, { path: '/' }).json({ ok: true });
+    clearSession(res).json({ ok: true });
+  });
+
+  api.post('/logout-all', auth, (req, res) => {
+    dropAllSessions(req.user.id);
+    clearSession(res).json({ ok: true });
+  });
+
+  // Asks for the current password, and signs out every other device.
+  api.post('/password', auth, async (req, res) => {
+    const password = parsePassword(req.body.password);
+    limit('loginHandle', req.user.handle);
+    const passSalt = newSalt();
+    const [current, passHash] = await Promise.all([
+      slowHash(String(req.body.current ?? '').slice(0, 200), req.user.pass_salt), slowHash(password, passSalt)]);
+    if (!same(current, req.user.pass_hash)) throw new HttpError(403, 'credentials', 'הסיסמה הנוכחית לא נכונה.');
+    transaction(db, () => {
+      db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ? WHERE id = ?').run(passSalt, passHash, req.user.id);
+      dropAllSessions(req.user.id);
+    });
+    limits.loginHandle.forget(req.user.handle);
+    startSession(res, req.user.id);
+    res.json({ ok: true });
   });
 
   api.post('/jobs', auth, (req, res) => {
@@ -220,14 +279,15 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
 
   api.delete('/me', auth, (req, res) => {
     db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
-    res.clearCookie(COOKIE, { path: '/' }).json({ ok: true });
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); // the write-ahead log must not keep a copy
+    clearSession(res).json({ ok: true });
   });
 
   api.use((req, res, next) => next(new HttpError(404, 'not_found', 'לא נמצא.')));
   api.use((err, req, res, next) => {
     const status = err.status ?? 500;
     if (status >= 500) console.error(err);
-    const message = err instanceof HttpError ? err.message : status < 500 ? 'הבקשה לא תקינה.' : 'משהו השתבש אצלנו. אפשר לנסות שוב.';
+    const message = err instanceof HttpError ? err.message : status < 500 ? 'הבקשה לא תקינה.' : status === 503 ? 'יש עומס רגעי. אפשר לנסות שוב בעוד דקה.' : 'משהו השתבש אצלנו. אפשר לנסות שוב.';
     res.status(status).json({ code: err.code ?? 'error', error: message });
   });
   app.use('/api', api);

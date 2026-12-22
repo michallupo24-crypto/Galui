@@ -10,6 +10,8 @@ const range = ({ start, width, counts }, i) => {
   return `${money(from)} עד ${money(from + width)}`;
 };
 
+const reports = (n) => (n === 0 ? 'אין דיווחים' : n === 1 ? 'דיווח אחד' : `${n} דיווחים`);
+
 // What visitors see blurred: a made-up shape. The real one never reaches their browser.
 const PLACEHOLDER = { start: 0, width: 1000, counts: [2, 1, 3, 4, 6, 7, 9, 8, 10, 7, 6, 7, 4, 3, 4, 2, 1, 2, 0, 1] };
 
@@ -61,15 +63,28 @@ export default function Chart({ hist, q1, q3, marks = [], locked = false }) {
   const ticks = [];
   if (!locked) for (let t = Math.ceil(lo / tick) * tick; t <= hi; t += tick) if (pct(t) > 4 && pct(t) < 96) ticks.push(t);
 
+  // The chart runs left to right whatever the page direction.
+  const move = (e) => {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!by || locked) return;
+    e.preventDefault();
+    const next = Math.max(0, Math.min(h.counts.length - 1, Number(e.target.dataset.bin ?? 0) + by));
+    setSel(next);
+    e.currentTarget.querySelector(`[data-bin="${next}"]`)?.focus();
+  };
   const you = placed.find((p) => p.you);
   return (
     <>
       <div className={`chart ${locked ? 'blurred' : ''}`} dir="ltr" ref={ref} style={{ height: topH + chartH + 30 }} aria-hidden={locked || undefined}>
         <div className="axis" style={{ top: topH + chartH }} />
         {placed.map((p) => <div key={p.label} className={`mark-line ${p.you ? 'you' : ''}`} style={{ left: `${p.x}%`, top: top(p) + 31, height: topH - top(p) - 31 + chartH }} />)}
-        <div className="dots" style={{ top: topH, height: chartH }} onClick={(e) => { const i = e.target.dataset.bin; if (i != null) setSel(sel === +i ? null : +i); }}>
+        <div className="dots" style={{ top: topH, height: chartH }} role={locked ? undefined : 'group'} aria-label={locked ? undefined : 'דיווחים לפי טווח שכר. חיצים לצדדים עוברים בין הטווחים.'} onKeyDown={move}>
+          {!locked && h.counts.map((c, i) => (
+            <button key={`b${i}`} type="button" className="bin" data-bin={i} aria-pressed={i === sel} tabIndex={i === (sel ?? 0) ? 0 : -1} aria-label={`${range(h, i)}: ${reports(c)}`} title={`${range(h, i)} · ${reports(c)}`}
+              onClick={() => setSel(sel === i ? null : i)} style={{ left: `${pct(h.start + i * h.width)}%`, width: `${(h.width / (hi - lo)) * 100}%` }} />
+          ))}
           {dots.map((d, n) => (
-            <span key={d.key} data-bin={locked ? undefined : d.i} title={locked ? undefined : `${range(h, d.i)} · ${h.counts[d.i]} דיווחים`} className={`dot ${d.kind}`}
+            <span key={d.key} className={`dot ${d.kind}`}
               style={{ left: `${settled ? d.x : 50}%`, top: settled ? d.y : chartH / 2, width: size, height: size, opacity: settled ? 1 : 0, transitionDelay: `${settled ? 0 : Math.round((n * 400) / dots.length)}ms` }} />
           ))}
           {you && <span className="you-dot" style={{ left: `${you.x}%`, top: chartH / 2 }} />}
@@ -82,8 +97,8 @@ export default function Chart({ hist, q1, q3, marks = [], locked = false }) {
       {locked ? <span className="small muted">ההמחשה מטושטשת ואינה הנתונים האמיתיים. הם נפתחים אחרי שמוסיפים שכר.</span> : (
         <span className="small muted">{perDot > 1 ? `כל נקודה היא כ-${perDot} דיווחים` : 'כל נקודה היא דיווח'}, מקובצים לטווחי שכר. הכהות הן בערך חצי המדווחים שבאמצע.</span>
       )}
-      {!locked && sel != null && h.counts[sel] > 0 && (
-        <div className="picked" role="status"><span className="tag big">{range(h, sel)}</span><span className="grow">{h.counts[sel] === 1 ? 'דיווח אחד' : `${h.counts[sel]} דיווחים`} בטווח הזה</span>
+      {!locked && sel != null && h.counts[sel] != null && (
+        <div className="picked" role="status"><span className="tag big">{range(h, sel)}</span><span className="grow">{reports(h.counts[sel])} בטווח הזה</span>
           <button type="button" className="round dark" aria-label="סגירה" onClick={() => setSel(null)}>✕</button></div>
       )}
     </>

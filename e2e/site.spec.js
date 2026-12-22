@@ -1,0 +1,142 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test as base } from '@playwright/test';
+import { generateCodes, randomHandle } from '../shared/catalog.js';
+
+// Any script error or refused resource fails the test that caused it.
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of 40[0-9]/.test(m.text())) errors.push(m.text()); });
+    await use(page);
+    expect(errors).toEqual([]);
+  },
+});
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const PASSWORD = 'sod-gadol-1';
+
+async function healthy(page) {
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(wide, 'page scrolls sideways').toBeLessThanOrEqual(0);
+  await page.waitForTimeout(500); // let entrance animations finish: axe reads colours mid-fade
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target} ${n.any[0]?.message ?? ''}`).join(' | ')}`)).toEqual([]);
+}
+async function signUp(page, report = {}) {
+  const handle = randomHandle();
+  const res = await page.request.post('/api/signup', {
+    data: { handle, password: PASSWORD, codes: generateCodes(), report: { role: 'be', sen: 's2', edu: 'e2', reg: '', salary: 31000, period: 'month', ...report } },
+  });
+  expect(res.status()).toBe(201);
+  return handle;
+}
+
+test('visitor reports, creates an account and sees the numbers', async ({ page }) => {
+  await page.goto('/');
+  await healthy(page);
+  await button(page, 'להוסיף את השכר שלי').click();
+  await page.getByRole('button', { name: /Backend/ }).last().click();
+  await button(page, '3 עד 5 שנים').click();
+  await button(page, 'המשך').click();
+  await expect(page.getByRole('alert')).toContainText('השכלה');
+  await button(page, 'תואר ראשון').click();
+  await button(page, 'לא רוצה לציין').click();
+  await page.getByLabel('שכר ברוטו').fill('31000');
+  await healthy(page);
+  await button(page, 'המשך').click();
+  await page.getByLabel('סיסמה', { exact: true }).fill(PASSWORD);
+  await button(page, 'לראות כמה מרוויחים').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('checkbox').check();
+  await healthy(page);
+  await button(page, 'לראות כמה מרוויחים').click();
+  await expect(page.locator('.big-number')).toHaveText(/^₪\d\d,[05]00$/);
+  await expect(page.getByText('השכר שלי')).toBeVisible();
+  await healthy(page);
+});
+
+test('visitor never receives salary figures from reports', async ({ page }) => {
+  const seen = [];
+  page.on('response', async (r) => { if (r.url().includes('/api/stats')) seen.push(await r.json()); });
+  await page.goto('/?role=be');
+  await expect(page.locator('.big-number')).toHaveText('₪??,???');
+  await expect.poll(() => seen.length).toBeGreaterThan(0);
+  for (const s of seen) expect(Object.keys(s).sort()).toEqual(['enough', 'locked', 'n']);
+});
+
+test('member: people like me, chart by keyboard, shared link, comparison', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/');
+  await button(page, 'אנשים כמוני').click();
+  await expect(page).toHaveURL(/role=be&sen=s2/);
+  await expect(page.locator('.tile.set').nth(1)).toContainText('3–5 שנים');
+  await page.locator('.bin').first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.picked')).toContainText('בטווח הזה');
+  await page.reload();
+  await expect(page.locator('.tile.set').nth(1)).toContainText('3–5 שנים');
+
+  await button(page, 'השוואה לתפקיד אחר').click();
+  await page.getByLabel('חיפוש תפקיד').fill('מורה');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/compare\?r=be,tc/);
+  await expect(page.locator('.gap-note')).toContainText(/Backend.*גבוה ב-/);
+  await healthy(page);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'כמה מרוויחים?' })).toBeVisible();
+});
+
+test('account: update keeps history, password change, logout, login, deletion', async ({ page }) => {
+  const handle = await signUp(page, { role: 'tc', salary: 12000 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^החשבון שלי/ }).click();
+  await healthy(page);
+  await page.locator('.job').getByRole('button', { name: 'עדכון שכר' }).click();
+  await page.getByLabel('שכר ברוטו').fill('13500');
+  await button(page, 'שמירה').click();
+  await page.getByRole('button', { name: /^החשבון שלי/ }).click();
+  await expect(page.locator('.job')).toContainText('13,500');
+  await button(page, 'החלפת סיסמה').first().click();
+  await page.getByLabel('סיסמה נוכחית').fill(PASSWORD);
+  await page.getByLabel('סיסמה חדשה').fill('hadash-meod-2');
+  await page.locator('.drawer form').getByRole('button', { name: 'החלפת סיסמה' }).click();
+  await expect(page.locator('.toast')).toContainText('הוחלפה');
+  await button(page, 'התנתקות').click();
+  await button(page, 'כניסה').click();
+  await healthy(page);
+  await page.getByLabel('שם משתמש').fill(handle);
+  await page.getByLabel('סיסמה', { exact: true }).fill(PASSWORD);
+  await button(page, 'כניסה').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByLabel('סיסמה', { exact: true }).fill('hadash-meod-2');
+  await button(page, 'כניסה').click();
+  await page.getByRole('button', { name: /^החשבון שלי/ }).click();
+  await button(page, 'מחיקת החשבון והדיווחים').click();
+  await button(page, 'למחוק לצמיתות').click();
+  await expect(button(page, 'כניסה')).toBeVisible();
+});
+
+test('all roles: ranking, search, and on to one role', async ({ page }) => {
+  await page.goto('/roles');
+  await expect(page.locator('.rank').first()).toContainText('רופא/ה כללי/ת');
+  await page.waitForTimeout(700); // the bars grow in
+  const meters = await page.locator('.rank .meter i').evaluateAll((all) => all.map((x) => x.getBoundingClientRect()).map((r) => [r.width, r.height]));
+  expect(meters[0][0]).toBeGreaterThan(meters.at(-1)[0] * 4);
+  expect(meters[0][1]).toBeLessThan(30);
+  await healthy(page);
+  await button(page, 'מגזר ציבורי').click();
+  await expect(page.locator('.rank').first()).toContainText('מומחה');
+  await page.getByLabel('חיפוש מקצוע').fill('חשמל');
+  await button(page, 'חשמלאי/ת מעשי/ת').click();
+  await expect(page).toHaveURL('/?role=ep');
+  await expect(page.locator('.official')).toContainText('₪6,969');
+  await healthy(page);
+});
+
+test('privacy page and unknown address', async ({ page }) => {
+  await page.goto('/privacy');
+  await expect(page).toHaveTitle('פרטיות · גלוי');
+  await healthy(page);
+  await page.goto('/no-such-page');
+  await expect(page).toHaveURL('/');
+});

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { createApp } from '../server/app.js';
 import { openDb } from '../server/db.js';
 import { seedDemo } from '../server/demo.js';
-import { combinationStats, histogram, visibleValues } from '../server/stats.js';
+import { combinationStats, histogram, peerFilters, visibleValues } from '../server/stats.js';
+import { DIMS, OPTIONS } from '../shared/catalog.js';
 import { OFFICIAL } from '../web/official.js';
 import { ROLES, generateCodes, isHandle, randomHandle } from '../shared/catalog.js';
 
@@ -19,13 +20,13 @@ async function start(t, opts = {}) {
   t.after(() => server.close());
   const client = () => {
     let cookie = '';
-    return async (method, path, body) => {
+    return async (method, path, body, headers) => {
       const res = await fetch(`http://localhost:${server.address().port}/api${path}`, {
-        method, headers: { cookie, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body),
+        method, headers: { cookie, ...headers, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body),
       });
       const set = res.headers.get('set-cookie');
       if (set) cookie = set.split(';')[0];
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, headers: res.headers, body: await res.json() };
     };
   };
   return { db, time, client };
@@ -159,4 +160,74 @@ test('role ids are unique and every official figure is complete', () => {
     assert.ok((o.med ?? o.avg) > 3000 && o.title && o.year >= 2022 && o.url.startsWith('https://'), id);
     assert.ok(o.src === 'cbs' || (o.src === 'mof' && o.body), id);
   }
+});
+
+test('random data: no hidden group can be isolated along any single filter', () => {
+  const pick = (a) => a[Math.floor(Math.random() * a.length)].id;
+  for (let round = 0; round < 150; round += 1) {
+    const list = Array.from({ length: 5 + Math.floor(Math.random() * 90) }, () => ({
+      sen: pick(OPTIONS.sen), edu: pick(OPTIONS.edu.slice(0, 3)), reg: Math.random() < 0.2 ? '' : pick(OPTIONS.reg.slice(0, 3)), monthly: 9000 + Math.floor(Math.random() * 30000),
+    }));
+    for (const d of DIMS) {
+      const visible = visibleValues(list, d);
+      const hidden = list.filter((r) => !visible.has(r[d])).length;
+      assert.ok(hidden === 0 || hidden >= 5 || visible.size === 0, `${d}: ${hidden} hidden`);
+    }
+    const s = combinationStats(list, {}, true);
+    assert.equal(s.hist.counts.reduce((a, b) => a + b), s.n);
+    assert.ok(s.hist.counts[0] >= 3 && s.hist.counts.at(-1) >= 3);
+    for (const v of [s.med, s.avg, s.low, s.high, s.q1, s.q3]) assert.equal(v % 500, 0);
+  }
+});
+
+test('"people like me" is the narrowest group that may be shown', () => {
+  const list = [...rows(12), ...rows(10, { sen: 's3' }), ...rows(6, { reg: 'r1' })];
+  assert.deepEqual(peerFilters(list, { sen: 's2', edu: 'e2', reg: 'r1' }), { sen: 's2', edu: 'e2', reg: 'r1' });
+  assert.deepEqual(peerFilters(list, { sen: 's2', edu: 'e2', reg: '' }), { sen: 's2', edu: 'e2', reg: '' });
+  assert.equal(peerFilters(list, { sen: 's0', edu: 'e4', reg: 'r5' }), null);
+});
+
+test('changing the password needs the current one and signs out other devices', async (t) => {
+  const { client } = await start(t);
+  const acc = account();
+  const a = client(); const b = client();
+  await a('POST', '/signup', acc);
+  await b('POST', '/login', acc);
+  assert.equal((await a('POST', '/password', { current: 'nope-nope-1', password: 'hadash-meod-2' })).status, 403);
+  assert.equal((await a('POST', '/password', { current: acc.password, password: 'hadash-meod-2' })).status, 200);
+  assert.ok((await a('GET', '/me')).body.user);
+  assert.equal((await b('GET', '/me')).body.user, null);
+  assert.equal((await b('POST', '/login', { ...acc, password: 'hadash-meod-2' })).status, 200);
+  assert.equal((await a('POST', '/logout-all')).status, 200);
+  assert.equal((await b('GET', '/me')).body.user, null);
+});
+
+test('requests from other sites are refused', async (t) => {
+  const { client } = await start(t);
+  const c = client();
+  assert.equal((await c('POST', '/login', account(), { 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await c('POST', '/logout', undefined, { 'sec-fetch-site': 'same-site' })).status, 403);
+  assert.equal((await c('POST', '/logout', undefined, { 'sec-fetch-site': 'same-origin' })).status, 200);
+});
+
+test('production cookie and security headers', async (t) => {
+  const { client } = await start(t, { secureCookies: true });
+  const { headers } = await client()('POST', '/signup', account());
+  assert.match(headers.get('set-cookie'), /^__Host-galui=[^;]+;.*Path=\/;.*HttpOnly; Secure; SameSite=Lax/);
+  assert.match(headers.get('content-security-policy'), /default-src 'self'/);
+  assert.ok(headers.get('strict-transport-security'));
+  assert.equal(headers.get('cache-control'), 'no-store');
+});
+
+test('salary history is kept for its owner; /roles counts only roles that may be shown', async (t) => {
+  const { client, time } = await start(t);
+  const c = client();
+  const { id } = (await c('POST', '/signup', account())).body.jobs[0];
+  time.now += 7 * DAY;
+  const { body } = await c('PUT', `/jobs/${id}`, { ...REPORT, salary: 30000 });
+  assert.deepEqual(body.jobs[0].history, [{ role: 'be', monthly: 28000, month: '2026-01' }]);
+  assert.deepEqual((await c('GET', '/roles')).body.counts, {});
+  for (let i = 0; i < 4; i += 1) await client()('POST', '/signup', account());
+  time.now += 7 * DAY;
+  assert.deepEqual((await c('GET', '/roles')).body.counts, { be: 5 });
 });

@@ -1,54 +1,72 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MAX_JOBS } from '../shared/catalog.js';
+import { MAX_JOBS, OPTIONS } from '../shared/catalog.js';
 import { CreateAccount, Drawer, Login } from './Account.jsx';
+import Compare from './Compare.jsx';
 import Contribute, { BLANK } from './Contribute.jsx';
+import Privacy from './Privacy.jsx';
+import Roles from './Roles.jsx';
 import Search from './Search.jsx';
-import { api } from './lib.js';
+import { api, clearStats, filterQuery, filtersFromUrl } from './lib.js';
 import logo from './logo.png';
 import { Alert, Avatar } from './parts.jsx';
 
-const GUEST_PATHS = ['/report', '/account', '/login'];
-const MEMBER_PATHS = ['/report'];
+const NAV = [['/', 'חיפוש'], ['/roles', 'כל המקצועות'], ['/compare', 'השוואה'], ['/privacy', 'פרטיות']];
+const OPEN = NAV.map(([p]) => p);
+const TITLES = { '/roles': 'כל המקצועות', '/compare': 'השוואה', '/privacy': 'פרטיות', '/login': 'כניסה', '/report': 'הוספת שכר', '/account': 'חשבון חדש' };
 const NO_FILTERS = { sen: '', edu: '', reg: '' };
+const comparedFromUrl = () => (new URLSearchParams(window.location.search).get('r') ?? '').split(',')
+  .filter((id, i, a) => OPTIONS.role.some((o) => o.id === id) && a.indexOf(id) === i).slice(0, 3);
 
 export default function App() {
   const [me, setMe] = useState(null);
   const [loadErr, setLoadErr] = useState('');
   const [path, setPath] = useState(window.location.pathname);
-  const [filters, setFilters] = useState({ role: 'be', ...NO_FILTERS });
+  const [filters, setFilters] = useState(() => filtersFromUrl() ?? { role: 'be', ...NO_FILTERS });
+  const [compared, setCompared] = useState(comparedFromUrl);
   const [mode, setMode] = useState('new'); // new | add | update
   const [jobId, setJobId] = useState(null);
   const [form, setForm] = useState(BLANK);
   const [report, setReport] = useState(null);
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState('');
+  const [party, setParty] = useState(false);
   const toastTimer = useRef();
 
   const say = useCallback((text) => { clearTimeout(toastTimer.current); setToast(text); toastTimer.current = setTimeout(() => setToast(''), 3200); }, []);
-  const go = useCallback((to, replace = false) => {
-    if (to !== window.location.pathname) window.history[replace ? 'replaceState' : 'pushState'](null, '', to);
+  const go = useCallback((to, { replace = false, query = '' } = {}) => {
+    if (to + query !== window.location.pathname + window.location.search) window.history[replace ? 'replaceState' : 'pushState'](null, '', to + query);
     setPath(to); setDrawer(false); window.scrollTo(0, 0);
   }, []);
+  const search = (f, inUrl = true) => { setFilters(f); if (inUrl) window.history.replaceState(null, '', `/${filterQuery(f)}`); };
+  const compare = (roles) => { setCompared(roles); window.history.replaceState(null, '', roles.length ? `/compare?r=${roles.join(',')}` : '/compare'); };
+
   const load = useCallback(() => {
     setLoadErr('');
-    api('GET', '/me').then((m) => { setMe(m); if (m.jobs[0]) setFilters({ ...NO_FILTERS, role: m.jobs[0].role }); }, (e) => setLoadErr(e.message));
+    api('GET', '/me').then((m) => { setMe(m); if (m.jobs[0] && !filtersFromUrl()) setFilters({ ...NO_FILTERS, role: m.jobs[0].role }); }, (e) => setLoadErr(e.message));
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
-    const back = () => { setPath(window.location.pathname); setDrawer(false); };
+    const back = () => {
+      setPath(window.location.pathname); setDrawer(false); setCompared(comparedFromUrl());
+      const f = filtersFromUrl();
+      if (f) setFilters(f);
+    };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
 
   const member = !!me?.user;
   // Steps that need something the page no longer holds (after a reload, say) fall back a step.
-  let screen = (member ? MEMBER_PATHS : GUEST_PATHS).includes(path) ? path : '/';
+  let screen = [...OPEN, '/report', ...(member ? [] : ['/account', '/login'])].includes(path) ? path : '/';
   if (screen === '/account' && !report) screen = '/report';
   if (screen === '/report' && member && mode === 'new') screen = '/';
-  useEffect(() => { if (me && screen !== path) go(screen, true); }, [me, screen, path, go]);
+  useEffect(() => { if (me && screen !== path) go(screen, { replace: true }); }, [me, screen, path, go]);
+  useEffect(() => {
+    document.title = `${screen === '/' ? 'כמה מרוויחים?' : TITLES[screen]} · גלוי`;
+  }, [screen]);
 
-  const enter = (m) => { setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/', true); };
-  const leave = () => { setMe({ ...me, user: null, jobs: [] }); setMode('new'); setForm(BLANK); setReport(null); go('/', true); };
+  const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/', { replace: true }); };
+  const leave = () => { clearStats(); setMe({ ...me, user: null, jobs: [] }); setMode('new'); setForm(BLANK); setReport(null); go('/', { replace: true }); };
   const startNew = () => { setMode('new'); go('/report'); };
   const startUpdate = (j) => {
     setMode('update'); setJobId(j.id);
@@ -59,35 +77,68 @@ export default function App() {
   const submitReport = async (r) => {
     if (mode === 'new') { setReport(r); go('/account'); return; }
     const m = mode === 'add' ? await api('POST', '/jobs', r) : await api('PUT', `/jobs/${jobId}`, r);
-    setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/', true);
+    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/', { replace: true });
     say(mode === 'add' ? 'המשרה נוספה ותתפרסם בתוך שבוע.' : 'נשמר. העדכון יתפרסם בתוך שבוע.');
   };
-  const create = async (account) => { enter(await api('POST', '/signup', { ...account, report })); say('הדיווח נשמר ויתפרסם בתוך שבוע.'); };
+  const create = async (account) => {
+    enter(await api('POST', '/signup', { ...account, report }));
+    say('הדיווח נשמר ויתפרסם בתוך שבוע.');
+    setParty(true); setTimeout(() => setParty(false), 3200);
+  };
+  const link = (to) => ({
+    href: to,
+    'aria-current': screen === to ? 'page' : undefined,
+    onClick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(to, { query: to === '/compare' && compared.length ? `?r=${compared.join(',')}` : '' }); } },
+  });
 
   if (!me) return loadErr ? <main className="page"><div className="card"><Alert>{loadErr}</Alert><button type="button" className="btn soft start" onClick={load}>לנסות שוב</button></div></main> : null;
 
   const flow = screen === '/account' ? 'שלב 2 מתוך 2' : screen === '/report' ? { new: 'שלב 1 מתוך 2', add: 'משרה נוספת', update: 'עדכון שכר' }[mode] : null;
+  const open = OPEN.includes(screen);
   return (
-    <>
-      {me.demo && <div className="demo" role="note">גרסת הדגמה: הנתונים כאן מומצאים ואינם שכר אמיתי.</div>}
-      <div className="top"><div className="bar">
+    <div className="shell">
+      {me.demo && <aside className="demo" aria-label="הודעה">גרסת הדגמה: הדיווחים כאן מומצאים ואינם שכר אמיתי.</aside>}
+      <header className="top"><div className="bar">
         <button type="button" className="logo" aria-label="גלוי, לדף הבית" onClick={() => go('/')}><img src={logo} alt="" /></button>
+        {open && <nav className="nav" aria-label="ראשי">{NAV.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>}
         <div className="grow" />
-        {screen === '/' && !member && <button type="button" className="btn white" onClick={() => go('/login')}>כניסה</button>}
-        {screen === '/' && member && <>
+        {open && !member && <button type="button" className="btn white" onClick={() => go('/login')}>כניסה</button>}
+        {open && member && <>
           {me.jobs[0] && <button type="button" className="btn white wide-only" onClick={() => startUpdate(me.jobs[0])}>עדכון שכר</button>}
-          <button type="button" className="me" aria-label="החשבון שלי" onClick={() => setDrawer(true)}><Avatar handle={me.user.handle} /><span dir="ltr">{me.user.handle}</span></button>
+          <button type="button" className="me" aria-label={`החשבון שלי, ${me.user.handle}`} onClick={() => setDrawer(true)}><Avatar handle={me.user.handle} /><span dir="ltr">{me.user.handle}</span></button>
         </>}
         {flow && <span className="flow">{flow}</span>}
-      </div></div>
+      </div></header>
 
-      {screen === '/' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={setFilters} jobs={me.jobs} member={member} onContribute={startNew} />}
+      {screen === '/' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={startNew} say={say}
+        onCompare={(role) => { const next = compared.includes(role) || compared.length === 3 ? [role] : [...compared, role]; setCompared(next); go('/compare', { query: `?r=${next.join(',')}` }); }} />}
+      {screen === '/roles' && <Roles onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/', { query: filterQuery(f) }); }} />}
+      {screen === '/compare' && <Compare roles={compared} setRoles={compare} member={member} onContribute={startNew} />}
+      {screen === '/privacy' && <Privacy />}
       {screen === '/report' && <Contribute key={`${mode}-${jobId}`} mode={mode} form={form} setForm={setForm} onNext={submitReport} onBack={() => go('/')} />}
       {screen === '/account' && <CreateAccount onCreate={create} onBack={() => go('/report')} />}
       {screen === '/login' && <Login onDone={enter} onContribute={startNew} />}
+
+      {open && (
+        <footer className="foot"><div>
+          <strong>גלוי</strong>
+          <p>שכר בישראל, מדווח אנונימית. הדיווחים אינם מאומתים ואינם ייעוץ.</p>
+          <nav aria-label="תחתון">{NAV.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>
+          <span className="faces" aria-hidden="true">{['dag', 'zayit', 'tof', 'ner'].map((h) => <Avatar key={h} handle={h} />)}</span>
+        </div></footer>
+      )}
       {drawer && member && <Drawer me={me} maxJobs={MAX_JOBS} toast={say} onClose={() => setDrawer(false)} onUpdate={startUpdate} onAdd={startAdd}
-        onLogout={async () => { await api('POST', '/logout'); leave(); }} onDeleted={() => { leave(); say('החשבון והדיווחים נמחקו.'); }} />}
+        onLogout={async () => { await api('POST', '/logout'); leave(); }} onLogoutAll={async () => { await api('POST', '/logout-all'); leave(); say('התנתקת מכל המכשירים.'); }}
+        onDeleted={() => { leave(); say('החשבון והדיווחים נמחקו.'); }} />}
+      {party && <Confetti />}
       <div className="toast-region" role="status">{toast && <div className="toast">{toast}</div>}</div>
-    </>
+    </div>
   );
 }
+
+const BITS = ['coral', 'yellow', 'mint', 'sky', 'violet'];
+const Confetti = () => (
+  <div className="confetti" aria-hidden="true">{Array.from({ length: 44 }, (_, i) => (
+    <i key={i} style={{ left: `${(i * 37) % 100}%`, background: `var(--${BITS[i % 5]})`, borderRadius: i % 3 ? '50%' : '4px', animationDelay: `${(i * 53) % 700}ms` }} />
+  ))}</div>
+);

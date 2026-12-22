@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { generateCodes, passwordScore, randomHandle } from '../shared/catalog.js';
-import { api, hebrewWord, monthName, money, label } from './lib.js';
+import { api, hebrewWord, label, monthName, money } from './lib.js';
 import { Alert, Avatar, Codes, PasswordInput, describe } from './parts.jsx';
 
 const SCORE = ['לפחות 8 תווים. כדאי לשלב מספרים וסימנים.', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
@@ -112,9 +112,46 @@ export function Login({ onDone, onContribute }) {
   );
 }
 
-export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onDeleted, toast }) {
+function ChangePassword({ handle, onDone }) {
+  const [f, setF] = useState({ current: '', password: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try { await api('POST', '/password', f); onDone(); } catch (x) { setErr(x.message); setBusy(false); }
+  };
+  return (
+    <form className="card tight" onSubmit={submit}>
+      <input type="text" name="username" autoComplete="username" value={handle} readOnly hidden />
+      <label className="h3" htmlFor="current">סיסמה נוכחית</label>
+      <PasswordInput id="current" value={f.current} autoComplete="current-password" onChange={(v) => setF({ ...f, current: v })} />
+      <label className="h3" htmlFor="next">סיסמה חדשה</label>
+      <PasswordInput id="next" value={f.password} autoComplete="new-password" onChange={(v) => setF({ ...f, password: v })} />
+      <Strength password={f.password} />
+      <Alert>{err}</Alert>
+      <button type="submit" className="btn dark start" disabled={busy}>החלפת סיסמה</button>
+    </form>
+  );
+}
+
+/** Earlier salaries of the same job, newest first, and the change since the first one. */
+function History({ job }) {
+  if (!job.history.length) return null;
+  const first = job.history.at(-1);
+  const change = Math.round((job.monthly / first.monthly - 1) * 100);
+  return (
+    <div className="history">
+      {change !== 0 && job.role === first.role && <strong className="small">{change > 0 ? `עלייה של ${change}%` : `ירידה של ${-change}%`} מאז {monthName(first.month)}</strong>}
+      {job.history.map((h, i) => <div key={i} className="small muted"><span>{monthName(h.month)}</span><i /><span dir="ltr">{money(h.monthly)}</span></div>)}
+    </div>
+  );
+}
+
+export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onLogoutAll, onDeleted, toast }) {
   const ref = useRef(null);
   const [codes, setCodes] = useState(null);
+  const [changing, setChanging] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => { ref.current.showModal(); }, []);
@@ -134,6 +171,7 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onDele
             <div className="row between"><h3 className="h3">{label('role', j.role)}</h3><span className="tag" dir="ltr">{money(j.monthly)}</span></div>
             <span className="small muted">{describe(j)}</span>
             <strong className="small">{j.pending ? 'ממתין לפרסום · יעלה בתוך שבוע' : `פורסם · ${monthName(j.month)}`}</strong>
+            <History job={j} />
             <button type="button" className="btn soft start" onClick={() => onUpdate(j)}>עדכון שכר</button>
           </section>
         ))}
@@ -142,7 +180,10 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onDele
         <Alert>{err}</Alert>
         <div className="drawer-links">
           <button type="button" className="link" onClick={newCodes}>יצירת קודי שחזור חדשים</button>
+          <button type="button" className="link" aria-expanded={changing} onClick={() => setChanging(!changing)}>החלפת סיסמה</button>
+          {changing && <ChangePassword handle={me.user.handle} onDone={() => { setChanging(false); toast('הסיסמה הוחלפה. שאר המכשירים נותקו.'); }} />}
           <button type="button" className="link" onClick={() => attempt(onLogout)}>התנתקות</button>
+          <button type="button" className="link" onClick={() => attempt(onLogoutAll)}>התנתקות מכל המכשירים</button>
           {!confirm ? <button type="button" className="link danger" onClick={() => setConfirm(true)}>מחיקת החשבון והדיווחים</button> : (
             <div className="card tight"><p className="body">למחוק את החשבון ואת כל הדיווחים שלו? אי אפשר לבטל.</p>
               <div className="wrap"><button type="button" className="btn danger" onClick={() => attempt(async () => { await api('DELETE', '/me'); onDeleted(); })}>למחוק לצמיתות</button><button type="button" className="btn soft" onClick={() => setConfirm(false)}>ביטול</button></div></div>

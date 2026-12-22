@@ -50,6 +50,17 @@ function mayShow(roleRows, filters) {
     visibleValues(matches(roleRows, { ...filters, [d]: '' }), d).has(filters[d]));
 }
 
+const NARROW_TO_WIDE = [['sen', 'edu', 'reg'], ['sen', 'edu'], ['sen', 'reg'], ['edu', 'reg'], ['sen'], ['edu'], ['reg']];
+/** The narrowest group like this person that may be shown, or null if only the whole role can. */
+export function peerFilters(roleRows, person) {
+  for (const dims of NARROW_TO_WIDE) {
+    if (!dims.every((d) => person[d])) continue;
+    const filters = Object.fromEntries(DIMS.map((d) => [d, dims.includes(d) ? person[d] : '']));
+    if (mayShow(roleRows, filters)) return filters;
+  }
+  return null;
+}
+
 /** Counts per salary range. Each end range holds at least 3 people, so no outlier stands alone. */
 export function histogram(sorted) {
   const lo = sorted[2];

@@ -31,6 +31,24 @@ export async function api(method, path, body) {
   return data;
 }
 
+// Answers are kept until something changes what this person may see.
+let statsCache = new Map();
+export const clearStats = () => { statsCache = new Map(); };
+export function fetchStats(filters) {
+  const cache = statsCache;
+  const key = `/stats${filterQuery(filters)}`;
+  if (!cache.has(key)) cache.set(key, api('GET', key).catch((e) => { cache.delete(key); throw e; }));
+  return cache.get(key);
+}
+
+/** Always in the same order, so one search has one address. */
+export const filterQuery = (f) => `?${new URLSearchParams(Object.keys(OPTIONS).filter((d) => f[d]).map((d) => [d, f[d]]))}`;
+export function filtersFromUrl() {
+  const q = new URLSearchParams(window.location.search);
+  const valid = (d) => (OPTIONS[d].some((o) => o.id === q.get(d)) ? q.get(d) : '');
+  return valid('role') ? { role: valid('role'), sen: valid('sen'), edu: valid('edu'), reg: valid('reg') } : null;
+}
+
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Runs a number up or down to its target, like a calculator settling. */

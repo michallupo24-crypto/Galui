@@ -43,9 +43,9 @@ export function Tiles({ values, open, setOpen, pick, reporting = false }) {
   );
 }
 
-function Tray({ dim, value, reporting, close, pick }) {
+export function Tray({ dim, value, reporting, close, pick, exclude = [] }) {
   const [q, setQ] = useState('');
-  const found = (o) => o.l.toLowerCase().includes(q.trim().toLowerCase());
+  const found = (o) => !exclude.includes(o.id) && o.l.toLowerCase().includes(q.trim().toLowerCase());
   const chip = (o) => <button type="button" key={o.id} className="chip" aria-pressed={value === o.id} onClick={() => pick(o.id)}>{o.l}</button>;
   const groups = ROLE_GROUPS.map((x) => ({ ...x, roles: x.roles.filter(found) })).filter((x) => x.roles.length);
   const options = [
@@ -56,7 +56,7 @@ function Tray({ dim, value, reporting, close, pick }) {
   return (
     <section className={`tray t-${dim}`} aria-label={`בוחרים ${DIM_LABEL[dim]}`}>
       <div className="row between"><h2 className="tray-title">בוחרים {DIM_LABEL[dim]}</h2><button type="button" className="round" aria-label="סגירה" onClick={close}>✕</button></div>
-      {dim === 'role' && <input className="tray-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד" />}
+      {dim === 'role' && <input className="tray-search" type="search" value={q} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim() && groups.length) { e.preventDefault(); pick(groups[0].roles[0].id); } }} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד" />}
       {dim !== 'role' ? <div className="wrap">{options.map(chip)}</div> : (
         <div className="role-groups">
           {groups.map((x) => <div key={x.g}><h3>{x.g}</h3><div className="wrap">{x.roles.map(chip)}</div></div>)}
@@ -80,7 +80,7 @@ export function PasswordInput({ id, value, onChange, autoComplete }) {
 export function Codes({ codes, handle }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(codes.join('\n')); setCopied(true); } catch { setCopied(false); }
+    try { await navigator.clipboard.writeText(`${handle}\n\n${codes.join('\n')}`); setCopied(true); } catch { setCopied(false); }
   };
   const download = () => {
     const url = URL.createObjectURL(new Blob([`גלוי · קודי שחזור עבור ${handle}\n\n${codes.join('\n')}\n`], { type: 'text/plain;charset=utf-8' }));
