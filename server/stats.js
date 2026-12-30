@@ -1,5 +1,4 @@
 import { DIMS, MIN_BATCH, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS, OPTIONS, band } from '../shared/catalog.js';
-import { transaction } from './db.js';
 
 const round500 = (n) => Math.round(n / 500) * 500;
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -9,15 +8,17 @@ const quantile = (sorted, p) => {
   return sorted[i] + (x - i) * ((sorted[i + 1] ?? sorted[i]) - sorted[i]);
 };
 
-/** The rows behind one role's public figures, refreshed when a whole batch of jobs has changed. */
-export function publishedRows(db, role, { now, demo }) {
-  const current = db.prepare(`
-    SELECT r.id AS report_id, r.job_id, r.sen, r.edu, r.reg, r.gender, r.monthly FROM reports r JOIN jobs j ON j.id = r.job_id
-    WHERE r.role = ? AND (j.demo = 0 OR ?)
-      AND r.id = (SELECT MAX(id) FROM reports WHERE job_id = r.job_id AND publish_at <= ?)`)
-    .all(role, demo ? 1 : 0, now);
-  const read = () => db.prepare('SELECT * FROM published WHERE role = ?').all(role);
-  const shown = read();
+const today = (now) => Math.floor(now / (24 * 3600 * 1000));
+const readPublished = (q, role) => q('SELECT * FROM galui.published WHERE role = $1', [role]);
+const readCurrent = (q, role, { now, demo }) => q(`
+  SELECT DISTINCT ON (r.job_id) r.id AS report_id, r.job_id, r.role, r.sen, r.edu, r.reg, r.gender, r.monthly
+  FROM galui.reports r JOIN galui.jobs j ON j.id = r.job_id
+  WHERE r.publish_day <= $2 AND (NOT j.demo OR $3)
+    AND r.job_id IN (SELECT job_id FROM galui.reports WHERE role = $1)
+  ORDER BY r.job_id, r.id DESC`, [role, today(now), demo]).then((rows) => rows.filter((r) => r.role === role));
+
+/** How many jobs differ between what is shown and what could be. */
+function changes(shown, current) {
   const before = new Set(shown.map((r) => r.report_id));
   const after = new Set(current.map((r) => r.report_id));
   const changed = new Set(current.filter((r) => !before.has(r.report_id)).map((r) => r.job_id));
@@ -26,14 +27,26 @@ export function publishedRows(db, role, { now, demo }) {
     if (r.job_id === null) orphans += 1;
     else if (!after.has(r.report_id)) changed.add(r.job_id);
   }
-  if (changed.size + orphans < MIN_BATCH) return shown;
-  transaction(db, () => {
-    db.prepare('DELETE FROM published WHERE role = ?').run(role);
-    const add = db.prepare('INSERT INTO published VALUES (?,?,?,?,?,?,?,?)');
-    const done = db.prepare('UPDATE reports SET publish_at = 0 WHERE id = ? AND publish_at <> 0');
-    for (const r of current) { add.run(role, r.job_id, r.report_id, r.sen, r.edu, r.reg, r.gender, r.monthly); done.run(r.report_id); }
+  return changed.size + orphans;
+}
+
+/** The rows behind one role's public figures, refreshed when a whole batch of jobs has changed. */
+export async function publishedRows(db, role, when) {
+  const [shown, current] = await Promise.all([readPublished(db.q, role), readCurrent(db.q, role, when)]);
+  if (changes(shown, current) < MIN_BATCH) return shown;
+  return db.tx(async (q) => {
+    // One server at a time, and look again: another one may just have done it.
+    await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`galui:${role}`]);
+    const now = await readPublished(q, role);
+    const next = await readCurrent(q, role, when);
+    if (changes(now, next) < MIN_BATCH) return now;
+    await q('DELETE FROM galui.published WHERE role = $1', [role]);
+    const ids = next.map((r) => r.report_id);
+    await q(`INSERT INTO galui.published (role, job_id, report_id, sen, edu, reg, gender, monthly)
+      SELECT role, job_id, id, sen, edu, reg, gender, monthly FROM galui.reports WHERE id = ANY($1::int[])`, [ids]);
+    await q('UPDATE galui.reports SET publish_day = 0 WHERE id = ANY($1::int[]) AND publish_day <> 0', [ids]);
+    return readPublished(q, role);
   });
-  return read();
 }
 
 const matches = (rows, filters) => rows.filter((r) => DIMS.every((d) => !filters[d] || r[d] === filters[d]));

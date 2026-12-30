@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
@@ -21,10 +21,12 @@ export const same = (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 const sha = (token) => createHash('sha256').update(token).digest();
 
-export function createSession(db, userId, now) {
+const dayOf = (now) => Math.floor(now / DAY_MS);
+export async function createSession(q, userId, now) {
   const token = randomBytes(32).toString('base64url');
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
-  db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(sha(token), userId, Math.ceil((now + SESSION_MS) / DAY_MS) * DAY_MS); // whole days: the exact minute of a visit is not kept
+  await q('DELETE FROM galui.sessions WHERE expires_day <= $1', [dayOf(now)]);
+  // Whole days: the exact minute of a visit is not kept.
+  await q('INSERT INTO galui.sessions (token_hash, user_id, expires_day) VALUES ($1, $2, $3)', [sha(token), userId, Math.ceil((now + SESSION_MS) / DAY_MS)]);
   return token;
 }
 export function sessionToken(req, name) {
@@ -34,26 +36,40 @@ export function sessionToken(req, name) {
   }
   return null;
 }
-export function sessionUser(db, token, now) {
+export async function sessionUser(q, token, now) {
   if (!token) return null;
-  return db.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), now) ?? null;
+  const [user] = await q('SELECT u.* FROM galui.sessions s JOIN galui.users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_day > $2', [sha(token), dayOf(now)]);
+  return user ?? null;
 }
-export const dropSession = (db, token) => db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
+export const dropSession = (q, token) => q('DELETE FROM galui.sessions WHERE token_hash = $1', [sha(token)]);
 export const cookieOptions = (secure) => ({ httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_MS });
 
-/** In-memory attempt counter; addresses are never written to disk. */
-export function limiter(max, windowMs) {
-  const hits = new Map();
-  const take = (key, now) => {
-    let h = hits.get(key);
-    if (!h || h.until <= now) hits.set(key, h = { n: 0, until: now + windowMs });
-    h.n += 1;
-    return h.n <= max;
+/**
+ * Counts attempts in the database, so that all server instances count together.
+ * What is counted (an address, a handle) is stored only as a keyed hash.
+ */
+export function attempts(q, secret) {
+  const keyOf = (name, what) => createHmac('sha256', secret).update(`${name}:${what}`).digest('base64url');
+  return {
+    async take(name, what, max, windowMs, now) {
+      await q('DELETE FROM galui.attempts WHERE until <= $1', [now]);
+      const [{ n }] = await q(`INSERT INTO galui.attempts AS a (key, n, until) VALUES ($1, 1, $2)
+        ON CONFLICT (key) DO UPDATE SET n = a.n + 1 RETURNING n`, [keyOf(name, what), now + windowMs]);
+      return n <= max;
+    },
+    forget: (name, what) => q('DELETE FROM galui.attempts WHERE key = $1', [keyOf(name, what)]),
   };
-  take.forget = (key) => hits.delete(key);
-  take.sweep = (now) => { for (const [k, h] of hits) if (h.until <= now) hits.delete(k); };
-  return take;
+}
+
+/** A light brake on reading, in the memory of one instance. */
+export function limiter(max, windowMs) {
+  let hits = new Map();
+  let until = 0;
+  return (key, now) => {
+    if (now >= until) { hits = new Map(); until = now + windowMs; }
+    hits.set(key, (hits.get(key) ?? 0) + 1);
+    return hits.get(key) <= max;
+  };
 }
 
 /** One key per visitor: an IPv4 address, or the /64 network of an IPv6 one. */

@@ -1,14 +1,13 @@
 import express from 'express';
 import { existsSync } from 'node:fs';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  CODE_COUNT, CODE_RE, DIMS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, ROLES, band, isHandle, passwordScore, toMonthly,
+  CODE_COUNT, CODE_RE, DIMS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, band, isHandle, passwordScore, toMonthly,
 } from '../shared/catalog.js';
-import { transaction } from './db.js';
 import { combinationStats, peerFilters, publishedRows } from './stats.js';
 import {
-  addressKey, cookieName, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
+  addressKey, attempts, cookieName, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
 } from './auth.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -45,7 +44,7 @@ function parseCodes(c) {
   return c;
 }
 
-export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, signupsPerDay = 5, clock = Date.now }) {
+export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, signupsPerDay = 5, secret = randomBytes(32), clock = Date.now }) {
   const app = express();
   const COOKIE = cookieName(secureCookies);
   app.disable('x-powered-by');
@@ -71,81 +70,80 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     return next();
   });
   api.use(express.json({ limit: '10kb' }));
-  api.use((req, res, next) => {
+  api.use(async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     req.token = sessionToken(req, COOKIE);
-    req.user = sessionUser(db, req.token, clock());
+    req.user = await sessionUser(db.q, req.token, clock());
     req.body ??= {};
     next();
   });
 
-  const limits = {
-    signup: limiter(signupsPerDay, DAY),
-    loginIp: limiter(30, 15 * MINUTE),
-    loginHandle: limiter(10, 15 * MINUTE),
-    write: limiter(30, 60 * MINUTE),
-    read: limiter(300, MINUTE),
-  };
-  setInterval(() => Object.values(limits).forEach((l) => l.sweep(clock())), 5 * MINUTE).unref();
-  const limit = (name, key) => {
-    if (!limits[name](key, clock())) throw new HttpError(429, 'too_many', 'יותר מדי ניסיונות. אפשר לנסות שוב בעוד כמה דקות.');
-  };
+  const counted = attempts(db.q, secret);
+  const reads = limiter(300, MINUTE);
+  const LIMITS = { signup: [signupsPerDay, DAY], loginIp: [30, 15 * MINUTE], loginHandle: [10, 15 * MINUTE], recoverHandle: [10, 15 * MINUTE], confirm: [10, 15 * MINUTE], write: [30, 60 * MINUTE] };
+  const tooMany = () => new HttpError(429, 'too_many', 'יותר מדי ניסיונות. אפשר לנסות שוב מאוחר יותר.');
+  const limit = async (name, what) => { if (!(await counted.take(name, what, ...LIMITS[name], clock()))) throw tooMany(); };
+  const limitReads = (req) => { if (!reads(address(req), clock())) throw tooMany(); };
   const address = (req) => addressKey(req.ip);
   const auth = (req, res, next) => (req.user ? next() : next(new HttpError(401, 'login', 'צריך להיכנס לחשבון.')));
-  const startSession = (res, userId) => res.cookie(COOKIE, createSession(db, userId, clock()), cookieOptions(secureCookies));
+  const startSession = async (res, userId) => res.cookie(COOKIE, await createSession(db.q, userId, clock()), cookieOptions(secureCookies));
   const month = () => new Date(clock()).toISOString().slice(0, 7);
 
-  const isPublished = db.prepare('SELECT 1 FROM published WHERE report_id = ?');
-  const historyOf = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC');
-  const latest = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC LIMIT 1');
-  const jobsOf = (userId) => db.prepare('SELECT id FROM jobs WHERE user_id = ? ORDER BY id').all(userId).map(({ id }) => {
-    const [last, ...older] = historyOf.all(id);
-    const { role, sen, edu, reg, gender, salary, period, monthly, created_month } = last;
-    return {
-      id, role, sen, edu, reg, gender, salary, period, monthly, month: created_month, pending: !isPublished.get(last.id),
-      history: older.map((r) => ({ role: r.role, monthly: r.monthly, month: r.created_month })),
-    };
-  });
-  const profile = (user) => ({
+  const jobsOf = async (q, userId) => {
+    const rows = await q(`SELECT r.*, EXISTS (SELECT 1 FROM galui.published p WHERE p.report_id = r.id) AS published
+      FROM galui.jobs j JOIN galui.reports r ON r.job_id = j.id WHERE j.user_id = $1 ORDER BY j.id, r.id DESC`, [userId]);
+    const jobs = new Map();
+    for (const r of rows) {
+      const { job_id: id, role, sen, edu, reg, gender, salary, period, monthly, created_month: month } = r;
+      if (jobs.has(id)) jobs.get(id).history.push({ role, monthly, month });
+      else jobs.set(id, { id, role, sen, edu, reg, gender, salary, period, monthly, month, pending: !r.published, history: [] });
+    }
+    return [...jobs.values()];
+  };
+  const profile = async (user) => ({
     user: { handle: user.handle, since: user.created_month },
-    jobs: jobsOf(user.id).map((j) => ({ ...j, peers: peerFilters(publishedRows(db, j.role, { now: clock(), demo }), j) })),
+    jobs: await Promise.all((await jobsOf(db.q, user.id)).map(async (j) => ({ ...j, peers: peerFilters(await publishedRows(db, j.role, { now: clock(), demo }), j) }))),
     demo,
   });
 
-  const insertReport = (jobId, r, publishAt) => db.prepare(`INSERT INTO reports
-    (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(jobId, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.period, r.monthly, month(), publishAt);
+  const insertReport = (q, jobId, r, publishDay) => q(`INSERT INTO galui.reports
+    (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+  [jobId, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.period, r.monthly, month(), publishDay]);
   // Joins the figures 2–7 days later at the earliest; whole days only.
-  const randomPublishDay = () => (Math.floor(clock() / DAY) + randomInt(2, 8)) * DAY;
-  const addJob = (userId, r) => {
-    const { lastInsertRowid } = db.prepare('INSERT INTO jobs (user_id) VALUES (?)').run(userId);
-    insertReport(lastInsertRowid, r, randomPublishDay());
+  const randomPublishDay = () => Math.floor(clock() / DAY) + randomInt(2, 8);
+  const addJob = async (q, userId, r) => {
+    const [{ id }] = await q('INSERT INTO galui.jobs (user_id) VALUES ($1) RETURNING id', [userId]);
+    await insertReport(q, id, r, randomPublishDay());
   };
-  const assertRoleFree = (userId, role, exceptJob) => {
-    if (jobsOf(userId).some((j) => j.role === role && j.id !== exceptJob)) throw new HttpError(409, 'duplicate', 'כבר יש לך דיווח בתפקיד הזה. אפשר לעדכן אותו.');
+  // Two requests of one account wait for each other, so limits on its jobs hold.
+  const lockUser = (q, userId) => q('SELECT 1 FROM galui.users WHERE id = $1 FOR UPDATE', [userId]);
+  const assertRoleFree = (jobs, role, exceptJob) => {
+    if (jobs.some((j) => j.role === role && j.id !== exceptJob)) throw new HttpError(409, 'duplicate', 'כבר יש לך דיווח בתפקיד הזה. אפשר לעדכן אותו.');
   };
-  const storeCodes = (userId, hashes) => {
-    db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
-    const ins = db.prepare('INSERT INTO recovery_codes VALUES (?, ?)');
-    for (const h of hashes) ins.run(userId, h);
+  const storeCodes = async (q, userId, hashes) => {
+    await q('DELETE FROM galui.recovery_codes WHERE user_id = $1', [userId]);
+    for (const h of hashes) await q('INSERT INTO galui.recovery_codes (user_id, hash) VALUES ($1, $2)', [userId, h]);
   };
   const hashAll = (codes, salt) => Promise.all(codes.map((c) => slowHash(c, salt)));
 
-  api.get('/me', (req, res) => res.json(req.user ? profile(req.user) : { user: null, jobs: [], demo }));
+  const dropAllSessions = (q, userId) => q('DELETE FROM galui.sessions WHERE user_id = $1', [userId]);
+  const clearSession = (res) => res.clearCookie(COOKIE, { path: '/', secure: secureCookies, httpOnly: true, sameSite: 'lax' });
+  const setPassword = async (q, userId, salt, hash) => {
+    await q('UPDATE galui.users SET pass_salt = $1, pass_hash = $2 WHERE id = $3', [salt, hash, userId]);
+    await dropAllSessions(q, userId);
+  };
 
-  // How many reports each role has; roles below the minimum are left out.
-  api.get('/roles', (req, res) => {
-    limit('read', address(req));
-    const counts = {};
-    for (const { id } of ROLES) {
-      const n = publishedRows(db, id, { now: clock(), demo }).length;
-      if (n >= MIN_REPORTS) counts[id] = band(n);
-    }
-    res.json({ counts });
+  api.get('/me', async (req, res) => res.json(req.user ? await profile(req.user) : { user: null, jobs: [], demo }));
+
+  // Roughly how many reports each role has; roles below the minimum are left out.
+  api.get('/roles', async (req, res) => {
+    limitReads(req);
+    const rows = await db.q('SELECT role, COUNT(*)::int AS n FROM galui.published GROUP BY role HAVING COUNT(*) >= $1', [MIN_REPORTS]);
+    res.json({ counts: Object.fromEntries(rows.map((r) => [r.role, band(r.n)])) });
   });
 
-  api.get('/stats', (req, res) => {
-    limit('read', address(req));
+  api.get('/stats', async (req, res) => {
+    limitReads(req);
     const { role } = req.query;
     if (!isOption('role', role)) throw bad('התפקיד לא מוכר.');
     const filters = {};
@@ -155,7 +153,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     }
     // One at a time: groups cut by two filters could be worked out from each other.
     if (DIMS.filter((d) => filters[d]).length > 1) throw bad('אפשר לסנן לפי דבר אחד בכל פעם.');
-    res.json(combinationStats(publishedRows(db, role, { now: clock(), demo }), filters, !!req.user));
+    res.json(combinationStats(await publishedRows(db, role, { now: clock(), demo }), filters, !!req.user));
   });
 
   // An account always starts with a report: that is what unlocks the numbers.
@@ -165,133 +163,135 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     const report = parseReport(req.body.report);
     const password = parsePassword(req.body.password);
     const codes = parseCodes(req.body.codes);
-    limit('signup', address(req));
+    await limit('signup', address(req));
     const passSalt = newSalt();
     const codeSalt = newSalt();
     const [passHash, codeHashes] = await Promise.all([slowHash(password, passSalt), hashAll(codes, codeSalt)]);
-    const user = transaction(db, () => {
-      if (db.prepare('SELECT 1 FROM users WHERE handle = ?').get(handle)) throw new HttpError(409, 'handle_taken', 'השם הזה כבר תפוס. הגרלנו לך שם חדש, וצריך לשמור אותו.');
-      const { lastInsertRowid } = db.prepare(`INSERT INTO users (handle, pass_salt, pass_hash, code_salt, created_month)
-        VALUES (?,?,?,?,?)`).run(handle, passSalt, passHash, codeSalt, month());
-      storeCodes(lastInsertRowid, codeHashes);
-      addJob(lastInsertRowid, report);
-      return db.prepare('SELECT * FROM users WHERE id = ?').get(lastInsertRowid);
+    const user = await db.tx(async (q) => {
+      const [created] = await q(`INSERT INTO galui.users (handle, pass_salt, pass_hash, code_salt, created_month)
+        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (handle) DO NOTHING RETURNING *`, [handle, passSalt, passHash, codeSalt, month()]);
+      if (!created) throw new HttpError(409, 'handle_taken', 'השם הזה כבר תפוס. הגרלנו לך שם חדש, וצריך לשמור אותו.');
+      await storeCodes(q, created.id, codeHashes);
+      await addJob(q, created.id, report);
+      return created;
     });
-    startSession(res, user.id);
-    res.status(201).json(profile(user));
+    await startSession(res, user.id);
+    res.status(201).json(await profile(user));
   });
 
-  const credentials = (req) => {
-    const handle = String(req.body.handle ?? '').trim().toLowerCase();
-    limit('loginIp', address(req));
-    limit('loginHandle', handle.slice(0, 60));
-    return { handle, user: db.prepare('SELECT * FROM users WHERE handle = ?').get(handle) };
+  // Recovery and signed-in actions count apart from login: guessing at someone's password must not lock them out of those.
+  const credentials = async (req, counter) => {
+    const handle = String(req.body.handle ?? '').trim().toLowerCase().slice(0, 60);
+    await limit('loginIp', address(req));
+    await limit(counter, handle);
+    const [user] = await db.q('SELECT * FROM galui.users WHERE handle = $1', [handle]);
+    return user;
   };
 
   api.post('/login', async (req, res) => {
-    const { user } = credentials(req);
+    const user = await credentials(req, 'loginHandle');
     const password = String(req.body.password ?? '').slice(0, 200);
     // Hash even for unknown handles, so timing does not reveal which exist.
     const hash = await slowHash(password, user?.pass_salt ?? newSalt());
     if (!user || !same(hash, user.pass_hash)) throw new HttpError(401, 'credentials', 'שם המשתמש או הסיסמה לא נכונים.');
-    limits.loginHandle.forget(user.handle);
-    startSession(res, user.id);
-    res.json(profile(user));
+    await counted.forget('loginHandle', user.handle);
+    await startSession(res, user.id);
+    res.json(await profile(user));
   });
 
   api.post('/recover', async (req, res) => {
-    const { user } = credentials(req);
     const password = parsePassword(req.body.password);
+    const user = await credentials(req, 'recoverHandle');
     const code = String(req.body.code ?? '').trim().toUpperCase().slice(0, 20);
     const passSalt = newSalt();
     const [codeHash, passHash] = await Promise.all([slowHash(code, user?.code_salt ?? newSalt()), slowHash(password, passSalt)]);
-    const used = user && transaction(db, () => {
-      const { changes } = db.prepare('DELETE FROM recovery_codes WHERE user_id = ? AND hash = ?').run(user.id, codeHash);
-      if (!changes) return false;
-      db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ? WHERE id = ?').run(passSalt, passHash, user.id);
-      dropAllSessions(user.id);
-      return true;
+    const used = user && await db.tx(async (q) => {
+      const gone = await q('DELETE FROM galui.recovery_codes WHERE user_id = $1 AND hash = $2 RETURNING 1', [user.id, codeHash]);
+      if (gone.length) await setPassword(q, user.id, passSalt, passHash);
+      return gone.length > 0;
     });
     if (!used) throw new HttpError(401, 'credentials', 'שם המשתמש או קוד השחזור לא נכונים.');
-    startSession(res, user.id);
-    res.json(profile(user));
+    await startSession(res, user.id);
+    res.json(await profile(user));
   });
 
-  const clearSession = (res) => res.clearCookie(COOKIE, { path: '/', secure: secureCookies, httpOnly: true, sameSite: 'lax' });
-  const dropAllSessions = (userId) => db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
-
-  api.post('/logout', (req, res) => {
-    if (req.token) dropSession(db, req.token);
+  api.post('/logout', async (req, res) => {
+    if (req.token) await dropSession(db.q, req.token);
     clearSession(res).json({ ok: true });
   });
 
-  api.post('/logout-all', auth, (req, res) => {
-    dropAllSessions(req.user.id);
+  api.post('/logout-all', auth, async (req, res) => {
+    await dropAllSessions(db.q, req.user.id);
     clearSession(res).json({ ok: true });
   });
+
+  const confirmPassword = async (req, given, message) => {
+    await limit('confirm', req.user.id);
+    const hash = await slowHash(String(given ?? '').slice(0, 200), req.user.pass_salt);
+    if (!same(hash, req.user.pass_hash)) throw new HttpError(403, 'credentials', message);
+    await counted.forget('confirm', req.user.id);
+  };
 
   // Asks for the current password, and signs out every other device.
   api.post('/password', auth, async (req, res) => {
     const password = parsePassword(req.body.password);
-    limit('loginHandle', req.user.handle);
-    const passSalt = newSalt();
-    const [current, passHash] = await Promise.all([
-      slowHash(String(req.body.current ?? '').slice(0, 200), req.user.pass_salt), slowHash(password, passSalt)]);
-    if (!same(current, req.user.pass_hash)) throw new HttpError(403, 'credentials', 'הסיסמה הנוכחית לא נכונה.');
-    transaction(db, () => {
-      db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ? WHERE id = ?').run(passSalt, passHash, req.user.id);
-      dropAllSessions(req.user.id);
-    });
-    limits.loginHandle.forget(req.user.handle);
-    startSession(res, req.user.id);
+    await confirmPassword(req, req.body.current, 'הסיסמה הנוכחית לא נכונה.');
+    const salt = newSalt();
+    const hash = await slowHash(password, salt);
+    await db.tx((q) => setPassword(q, req.user.id, salt, hash));
+    await startSession(res, req.user.id);
     res.json({ ok: true });
   });
 
-  api.post('/jobs', auth, (req, res) => {
+  api.post('/jobs', auth, async (req, res) => {
     const report = parseReport(req.body);
-    limit('write', req.user.id);
-    transaction(db, () => {
-      if (jobsOf(req.user.id).length >= MAX_JOBS) throw bad(`אפשר לשמור עד ${MAX_JOBS} משרות.`, 'too_many_jobs');
-      assertRoleFree(req.user.id, report.role);
-      addJob(req.user.id, report);
+    await limit('write', req.user.id);
+    await db.tx(async (q) => {
+      await lockUser(q, req.user.id);
+      const jobs = await jobsOf(q, req.user.id);
+      if (jobs.length >= MAX_JOBS) throw bad(`אפשר לשמור עד ${MAX_JOBS} משרות.`, 'too_many_jobs');
+      assertRoleFree(jobs, report.role);
+      await addJob(q, req.user.id, report);
     });
-    res.status(201).json(profile(req.user));
+    res.status(201).json(await profile(req.user));
   });
 
-  api.put('/jobs/:id', auth, (req, res) => {
+  api.put('/jobs/:id', auth, async (req, res) => {
     const report = parseReport(req.body);
-    limit('write', req.user.id);
+    await limit('write', req.user.id);
     const jobId = Number(req.params.id);
-    transaction(db, () => {
-      if (!db.prepare('SELECT 1 FROM jobs WHERE id = ? AND user_id = ?').get(jobId, req.user.id)) throw new HttpError(404, 'not_found', 'המשרה לא נמצאה.');
-      assertRoleFree(req.user.id, report.role, jobId);
-      const last = latest.get(jobId);
-      // Still waiting: replace it. Already published: it stays visible until the update is published.
-      const waiting = !isPublished.get(last.id);
-      if (waiting) db.prepare('DELETE FROM reports WHERE id = ?').run(last.id);
-      insertReport(jobId, report, waiting ? last.publish_at : randomPublishDay());
+    await db.tx(async (q) => {
+      await lockUser(q, req.user.id);
+      const jobs = await jobsOf(q, req.user.id);
+      const job = jobs.find((j) => j.id === jobId);
+      if (!job) throw new HttpError(404, 'not_found', 'המשרה לא נמצאה.');
+      assertRoleFree(jobs, report.role, jobId);
+      let day = randomPublishDay();
+      // Still waiting: replace it. Already published: it stays in the figures until their next batch.
+      if (job.pending) {
+        const [last] = await q('DELETE FROM galui.reports WHERE id = (SELECT MAX(id) FROM galui.reports WHERE job_id = $1) RETURNING publish_day', [jobId]);
+        day = last.publish_day;
+      }
+      await insertReport(q, jobId, report, day);
     });
-    res.json(profile(req.user));
+    res.json(await profile(req.user));
   });
 
   api.post('/codes', auth, async (req, res) => {
     const codes = parseCodes(req.body.codes);
-    limit('write', req.user.id);
+    await limit('write', req.user.id);
     const hashes = await hashAll(codes, req.user.code_salt);
-    transaction(db, () => storeCodes(req.user.id, hashes));
+    await db.tx((q) => storeCodes(q, req.user.id, hashes));
     res.json({ ok: true });
   });
 
   api.delete('/me', auth, async (req, res) => {
-    limit('loginHandle', req.user.handle);
-    const hash = await slowHash(String(req.body.password ?? '').slice(0, 200), req.user.pass_salt);
-    if (!same(hash, req.user.pass_hash)) throw new HttpError(403, 'credentials', 'הסיסמה לא נכונה.');
-    transaction(db, () => {
+    await confirmPassword(req, req.body.password, 'הסיסמה לא נכונה.');
+    await db.tx(async (q) => {
       // The figures keep their rows until the next batch, without any link back.
-      db.prepare('UPDATE published SET job_id = NULL, report_id = NULL WHERE job_id IN (SELECT id FROM jobs WHERE user_id = ?)').run(req.user.id);
-      db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+      await q('UPDATE galui.published SET job_id = NULL, report_id = NULL WHERE job_id IN (SELECT id FROM galui.jobs WHERE user_id = $1)', [req.user.id]);
+      await q('DELETE FROM galui.users WHERE id = $1', [req.user.id]);
     });
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); // the write-ahead log must not keep a copy
     clearSession(res).json({ ok: true });
   });
 

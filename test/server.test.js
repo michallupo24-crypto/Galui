@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../server/app.js';
-import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { openDb } from '../server/db.js';
 import { addressKey } from '../server/auth.js';
 import { seedDemo } from '../server/demo.js';
@@ -18,8 +14,9 @@ const DAY = 24 * 3600 * 1000;
 const REPORT = { role: 'be', sen: 's2', edu: 'e2', reg: 'r0', salary: 28000, period: 'month' };
 
 async function start(t, opts = {}) {
-  const db = openDb(':memory:');
-  if (opts.demo) seedDemo(db);
+  const db = await openDb(':memory:');
+  t.after(() => db.close());
+  if (opts.demo) await seedDemo(db);
   const time = { now: Date.UTC(2026, 0, 1) };
   const app = createApp({ db, signupsPerDay: 100, clock: () => time.now, ...opts });
   const server = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
@@ -117,6 +114,8 @@ test('password guessing is limited per account', async (t) => {
   let last;
   for (let i = 0; i < 11; i += 1) last = await c('POST', '/login', { handle: 'dag.anan.123', password: 'x' });
   assert.equal(last.status, 429);
+  // The owner can still recover the account meanwhile.
+  assert.equal((await c('POST', '/recover', { handle: 'dag.anan.123', code: 'AAAA-AAAA', password: 'hadash-meod-2' })).status, 401);
 });
 
 test('bad input is refused', async (t) => {
@@ -131,7 +130,7 @@ test('bad input is refused', async (t) => {
 
 test('demo data stays out unless demo mode is on', async (t) => {
   const { client, db } = await start(t);
-  seedDemo(db);
+  await seedDemo(db);
   assert.equal((await client()('GET', '/stats?role=be')).body.enough, false);
 });
 
@@ -222,32 +221,18 @@ test('gender is optional, checked, and returned to its owner', async (t) => {
   assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, gender: 'q' } }))).status, 400);
 });
 
-test('a database from before the gender question still opens, with its reports', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'galui-'));
-  const path = join(dir, 'old.db');
-  const old = new DatabaseSync(path);
-  old.exec(`CREATE TABLE reports (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, role TEXT NOT NULL, sen TEXT NOT NULL, edu TEXT NOT NULL,
-    reg TEXT NOT NULL DEFAULT '', salary INTEGER NOT NULL, period TEXT NOT NULL, monthly INTEGER NOT NULL, created_month TEXT NOT NULL, publish_at INTEGER NOT NULL);
-    INSERT INTO reports VALUES (1, 1, 'be', 's2', 'e2', '', 28000, 'month', 28000, '2026-01', 0)`);
-  old.close();
-  for (let i = 0; i < 2; i += 1) {
-    const db = openDb(path);
-    assert.deepEqual({ ...db.prepare('SELECT gender, salary FROM reports').get() }, { gender: '', salary: 28000 });
-    db.close();
-  }
-  rmSync(dir, { recursive: true });
-});
 
 const signUpMany = async (client, n, report = REPORT) => { const list = []; for (let i = 0; i < n; i += 1) { const c = client(); await c('POST', '/signup', account({ report })); list.push(c); } return list; };
-const fill = (db, n, over = {}) => { for (let i = 0; i < n; i += 1) {
-  const { lastInsertRowid } = db.prepare('INSERT INTO jobs (user_id) VALUES (NULL)').run();
+const fill = async (db, n, over = {}) => { for (let i = 0; i < n; i += 1) {
+  const [{ id }] = await db.q('INSERT INTO galui.jobs (user_id) VALUES (NULL) RETURNING id');
   const r = { ...REPORT, gender: '', salary: 28000, ...over };
-  db.prepare("INSERT INTO reports (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,'month',?,'2026-01',0)").run(lastInsertRowid, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.salary);
+  await db.q("INSERT INTO galui.reports (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_day) VALUES ($1,$2,$3,$4,$5,$6,$7::int,'month',$7::int,'2026-01',0)", [id, r.role, r.sen, r.edu, r.reg, r.gender, r.salary]);
 } };
+const count = async (db, table, where = 'true') => (await db.q(`SELECT COUNT(*)::int AS n FROM galui.${table} WHERE ${where}`))[0].n;
 
 test('figures change only in batches of 10, never by one report', async (t) => {
   const { client, db, time } = await start(t);
-  fill(db, 30);
+  await fill(db, 30);
   const [me, ...others] = await signUpMany(client, 9, { ...REPORT, salary: 90000 });
   const see = async () => (await me('GET', '/stats?role=be')).body;
   const before = await see();
@@ -267,29 +252,28 @@ test('figures change only in batches of 10, never by one report', async (t) => {
   assert.deepEqual(updated.history.map((h) => h.monthly), [90000]);
   time.now += 8 * DAY;
   assert.deepEqual(await see(), after);
-  // No moment is kept: published reports lose their date, sessions end on whole days.
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM reports r JOIN published p ON p.report_id = r.id WHERE r.publish_at <> 0').get().n, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM sessions WHERE expires_at % 86400000 <> 0').get().n, 0);
+  // No moment is kept: published reports lose their date, and only whole days are ever stored.
+  assert.equal(await count(db, 'reports', 'publish_day <> 0 AND id IN (SELECT report_id FROM galui.published)'), 0);
   assert.equal(others.length, 8);
 });
 
 test('deleting an account needs the password, unlinks at once and leaves the figures with the next batch', async (t) => {
   const { client, db, time } = await start(t);
-  fill(db, 30);
+  await fill(db, 30);
   const [c] = await signUpMany(client, 10);
   time.now += 8 * DAY;
   await c('GET', '/stats?role=be');
   assert.equal((await c('DELETE', '/me', { password: 'wrong-pass-1' })).status, 403);
   assert.equal((await c('DELETE', '/me', { password: 'sod-gadol-1' })).status, 200);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM published WHERE job_id IS NULL').get().n, 1);
-  for (const [table, left] of [['published', 40], ['users', 9], ['jobs', 39], ['reports', 39], ['sessions', 9], ['recovery_codes', 72]]) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, left, table);
+  assert.equal(await count(db, 'published', 'job_id IS NULL'), 1);
+  for (const [table, left] of [['published', 40], ['users', 9], ['jobs', 39], ['reports', 39], ['sessions', 9], ['recovery_codes', 72]]) assert.equal(await count(db, table), left, table);
   time.now += 60 * DAY;
   await c('GET', '/stats?role=be');
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM published').get().n, 40, 'one deletion alone changes nothing');
+  assert.equal(await count(db, 'published'), 40, 'one deletion alone changes nothing');
   await signUpMany(client, 9);
   time.now += 8 * DAY;
   await c('GET', '/stats?role=be');
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM published').get().n, 48);
+  assert.equal(await count(db, 'published'), 48);
 });
 
 test('one filter at a time', async (t) => {
@@ -316,7 +300,8 @@ test('women and men: medians only, from 10 on each side, never within a filter',
 
 test('/roles counts only roles that may be shown', async (t) => {
   const { client, db } = await start(t);
-  fill(db, 9); fill(db, 12, all('tc'));
+  await fill(db, 9); await fill(db, 12, all('tc'));
+  for (const role of ['be', 'tc']) await client()('GET', `/stats?role=${role}`);
   assert.deepEqual((await client()('GET', '/roles')).body.counts, { tc: 10 });
 });
 
@@ -331,4 +316,31 @@ test('5 sign-ups a day from one address', async (t) => {
   const codes = [];
   for (let i = 0; i < 6; i += 1) codes.push((await client()('POST', '/signup', account())).status);
   assert.deepEqual(codes, [201, 201, 201, 201, 201, 429]);
+});
+
+test('attempt counters hold no address or handle, and are swept', async (t) => {
+  const { client, db, time } = await start(t);
+  await client()('POST', '/login', { handle: 'dag.anan.123', password: 'x' });
+  const rows = await db.q('SELECT * FROM galui.attempts');
+  assert.equal(rows.length, 2);
+  assert.ok(!/dag|anan|127|::1/.test(JSON.stringify(rows)));
+  time.now += DAY;
+  await client()('POST', '/login', { handle: 'dag.anan.124', password: 'x' });
+  assert.equal(await count(db, 'attempts'), 2);
+});
+
+test('two servers refreshing at once publish a batch once', async (t) => {
+  const { client, db } = await start(t);
+  await fill(db, 40);
+  const all40 = await Promise.all(Array.from({ length: 6 }, () => client()('GET', '/stats?role=be')));
+  assert.ok(all40.every((r) => r.body.enough));
+  assert.equal(await count(db, 'published'), 40);
+});
+
+test('every table is locked for everyone but the server', async (t) => {
+  const { db } = await start(t);
+  const open = await db.q("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'galui' AND relkind = 'r' AND NOT relrowsecurity");
+  assert.deepEqual(open, []);
+  await db.q('CREATE ROLE anon');
+  await assert.rejects(db.tx(async (q) => { await q('SET LOCAL ROLE anon'); await q('SELECT * FROM galui.reports'); }), /permission denied/);
 });
