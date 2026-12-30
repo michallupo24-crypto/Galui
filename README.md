@@ -48,7 +48,7 @@ npm run build && DATABASE_URL=postgres://… NODE_ENV=production npm start
 ## העלאה ל-Vercel ו-Supabase
 
 1. ב-Supabase: פרויקט חדש באזור Frankfurt. תחת Connect מעתיקים את כתובת ה-Transaction pooler (פורט 6543).
-2. יצירת הטבלאות: `DATABASE_URL=… npm run migrate`. הן נוצרות בסכמה `galui`, שלא נחשפת ב-API הציבורי של Supabase. לא להוסיף אותה ל-Exposed schemas.
+2. הטבלאות נוצרות לבד בכניסה הראשונה לאתר (אחרי שינוי עתידי בסכמה: `DATABASE_URL=… npm run migrate`). הן נמצאות בסכמה `galui`, שלא נחשפת ב-API הציבורי של Supabase. לא להוסיף אותה ל-Exposed schemas.
 3. ב-Vercel: מייבאים את המאגר, ומוסיפים את `DATABASE_URL` כמשתנה סביבה סודי. ההגדרות האחרות ב-`vercel.json`.
 4. אתר הדגמה: `GALUI_DEMO=1`, ותמיד עם מסד נתונים נפרד מהאמיתי.
 

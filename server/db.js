@@ -14,9 +14,10 @@ export async function openDb(url, { ca } = {}) {
     const pool = new pg.Pool({ connectionString: url.replace(/[?&]sslmode=[^&]*/, ''), ssl: local ? false : { rejectUnauthorized: true, ...(root && { ca: root }) }, max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
     pool.on('error', (e) => console.error('database connection lost:', e.message));
     const on = (c) => async (sql, params) => (await c.query(sql, params)).rows;
-    return {
+    const db = {
       q: on(pool),
-      migrate: () => pool.query(SCHEMA),
+      // One server at a time; the others wait and find it done.
+      migrate: () => db.tx(async (q) => { await q("SELECT pg_advisory_xact_lock(hashtext('galui:schema'))"); await q(SCHEMA); }),
       close: () => pool.end(),
       async tx(fn) {
         const c = await pool.connect();
@@ -32,6 +33,7 @@ export async function openDb(url, { ca } = {}) {
         } finally { c.release(broken); }
       },
     };
+    return db;
   }
   const { PGlite } = await import('@electric-sql/pglite');
   if (url !== ':memory:') (await import('node:fs')).mkdirSync(url, { recursive: true });

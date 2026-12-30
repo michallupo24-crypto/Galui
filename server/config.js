@@ -11,7 +11,10 @@ export async function appFromEnv(env = process.env, more = {}) {
   if (production && url === 'data/pg') throw new Error('DATABASE_URL is missing.');
   const demo = env.GALUI_DEMO === '1';
   const db = await openDb(url, { ca: env.DATABASE_CA });
-  if (demo) { await db.migrate(); await seedDemo(db); }
+  // A new database gets its tables on the first visit. `attempts` is the last table of the schema.
+  const [{ ready }] = await db.q("SELECT to_regclass('galui.attempts') IS NOT NULL AS ready");
+  if (!ready) await db.migrate();
+  if (demo) await seedDemo(db);
   const app = createApp({
     db,
     demo,
