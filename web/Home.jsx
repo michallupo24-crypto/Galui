@@ -50,7 +50,7 @@ export default function Home({ mode, setMode, amount, setAmount, member, onContr
   );
 }
 
-const Head = ({ title, who, className = '', children }) => <div className={`read home-read ${className}`}><div><h1>{title}</h1><p className="who">{who}</p></div>{children}</div>;
+const Head = ({ title, who, className = '', children }) => <div className={`read home-read ${className}`}><div><h1 tabIndex={-1}>{title}</h1><p className="who">{who}</p></div>{children}</div>;
 
 function useSee({ active, setMode }) {
   const order = useMemo(() => ['gp', ...shuffled(FAMILIAR.filter((id) => id !== 'gp'))], []);
@@ -59,7 +59,7 @@ function useSee({ active, setMode }) {
   useEffect(() => {
     if (touched || !active || still()) return undefined;
     // A short tour, then it rests.
-    const tour = [1, 2, 3].map((i) => setTimeout(() => setId(order[i]), i * 2400));
+    const tour = [1, 2, 3].map((i) => setTimeout(() => setId(order[i]), i * 1600));
     return () => tour.forEach(clearTimeout);
   }, [touched, active, order]);
   const it = job(id);
@@ -91,9 +91,9 @@ function useGuess({ say, celebrate, setMode }) {
     const r = { id: it.id, guess, real: it.value };
     setDone([...done, r]);
     setPhase('fall');
-    timer.current = setTimeout(() => { setPhase('shown'); if (isExact(r)) celebrate(); }, still() ? 0 : 620);
+    timer.current = setTimeout(() => { setPhase('shown'); if (isExact(r)) celebrate(); }, still() ? 0 : 860);
   };
-  const again = () => { setIds(deal()); setDone([]); setGuess(START); setPhase('aim'); };
+  const again = () => { setIds(deal()); setDone([]); setGuess(START); setPhase('aim'); requestAnimationFrame(() => document.querySelector('main h1')?.focus({ preventScroll: true })); };
   const hits = done.filter(isHit).length;
   const share = async () => {
     try { await navigator.clipboard.writeText(`פגעתי ב-${hits} מתוך ${ROUNDS} משכורות בגלוי. כמה תנחשו אתם?\n${window.location.origin}/?m=guess`); say('התוצאה הועתקה.'); } catch { say('לא הצלחנו להעתיק.'); }
@@ -133,6 +133,6 @@ function useMe({ amount, setAmount, member, onContribute }) {
     classOf: (j) => (n && j.value < n ? '' : 'dim'),
     hero: { value, held: !n, mood: 'glad' },
     slider: { value, step: 100, label: 'השכר שלי על הסרגל', onChange: (v) => setAmount(String(v)) },
-    under: <><p>{n ? `השכר במשק עלה מאז ${SOURCE.year}, והחציון כולל משרות חלקיות. המקום האמיתי כנראה נמוך יותר.` : 'מה שמקלידים כאן לא נשמר ולא נשלח.'}</p>{!member && <button type="button" className="btn accent" onClick={() => onContribute({ salary: n })}>להשוות לאנשים כמוני</button>}</>,
+    under: <><p>{below > 0 && below < JOBS.length && n ? `הנתונים מ-${SOURCE.year} וכוללים משרות חלקיות, ומאז השכר במשק עלה. ההשוואה מקורבת.` : n ? 'הסכום מחוץ לטווח של המקצועות כאן.' : 'מה שמקלידים כאן לא נשמר ולא נשלח.'}</p>{!member && <button type="button" className="btn accent" onClick={() => onContribute({ salary: n })}>להשוות לאנשים כמוני</button>}</>,
   };
 }

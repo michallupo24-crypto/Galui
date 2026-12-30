@@ -1,4 +1,4 @@
-import { DIMS, MIN_BATCH, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS, OPTIONS } from '../shared/catalog.js';
+import { DIMS, MIN_BATCH, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS, OPTIONS, band } from '../shared/catalog.js';
 import { transaction } from './db.js';
 
 const round500 = (n) => Math.round(n / 500) * 500;
@@ -8,8 +8,6 @@ const quantile = (sorted, p) => {
   const i = Math.floor(x);
   return sorted[i] + (x - i) * ((sorted[i + 1] ?? sorted[i]) - sorted[i]);
 };
-
-const DAY = 24 * 3600 * 1000;
 
 /** The rows behind one role's public figures, refreshed when a whole batch of jobs has changed. */
 export function publishedRows(db, role, { now, demo }) {
@@ -28,16 +26,12 @@ export function publishedRows(db, role, { now, demo }) {
     if (r.job_id === null) orphans += 1;
     else if (!after.has(r.report_id)) changed.add(r.job_id);
   }
-  const today = Math.floor(now / DAY);
-  const last = db.prepare('SELECT day FROM refreshes WHERE role = ?').get(role)?.day ?? 0;
-  // Rows of deleted accounts must not wait for ever.
-  if (changed.size + orphans < MIN_BATCH && !(orphans && today - last >= 30)) return shown;
+  if (changed.size + orphans < MIN_BATCH) return shown;
   transaction(db, () => {
     db.prepare('DELETE FROM published WHERE role = ?').run(role);
     const add = db.prepare('INSERT INTO published VALUES (?,?,?,?,?,?,?,?)');
     const done = db.prepare('UPDATE reports SET publish_at = 0 WHERE id = ? AND publish_at <> 0');
     for (const r of current) { add.run(role, r.job_id, r.report_id, r.sen, r.edu, r.reg, r.gender, r.monthly); done.run(r.report_id); }
-    db.prepare('INSERT INTO refreshes VALUES (?, ?) ON CONFLICT(role) DO UPDATE SET day = excluded.day').run(role, today);
   });
   return read();
 }
@@ -84,7 +78,10 @@ export function peerFilters(roleRows, person) {
   return null;
 }
 
-/** Counts per salary range. Each end range holds at least 3 people, so no outlier stands alone. */
+/**
+ * Shares of the reports per salary range, in whole percents that add up to 100.
+ * Ranges are widened until each holds at least 5 people; no count can be read off them.
+ */
 export function histogram(sorted) {
   const lo = sorted[2];
   const hi = sorted[sorted.length - 3];
@@ -93,7 +90,20 @@ export function histogram(sorted) {
   const last = Math.floor(hi / width);
   const counts = Array(last - first + 1).fill(0);
   for (const v of sorted) counts[Math.min(last, Math.max(first, Math.floor(v / width))) - first] += 1;
-  return { start: first * width, width, counts };
+  const bins = [];
+  let open = null;
+  counts.forEach((c, i) => {
+    open ??= { from: (first + i) * width, count: 0 };
+    open.count += c;
+    open.to = (first + i + 1) * width;
+    if (open.count >= 5) { bins.push(open); open = null; }
+  });
+  if (open) { const before = bins.at(-1); before.count += open.count; before.to = open.to; }
+  const exact = bins.map((b) => (b.count / sorted.length) * 100);
+  const share = exact.map(Math.floor);
+  const byRest = exact.map((x, i) => [x - share[i], i]).sort((m, n) => n[0] - m[0]);
+  for (let i = 0; share.reduce((m, n) => m + n, 0) < 100; i += 1) share[byRest[i][1]] += 1;
+  return bins.map((b, i) => ({ from: b.from, to: b.to, share: share[i] }));
 }
 
 /** Medians of women and men in a whole role, or null. Group sizes are not given away. */
@@ -112,30 +122,32 @@ export function combinationStats(roleRows, filters, unlocked) {
   if (!mayShow(roleRows, filters)) return { enough: false, locked: !unlocked };
   const list = matches(roleRows, filters);
   const n = list.length;
-  if (!unlocked) return { enough: true, locked: true, n };
+  if (!unlocked) return { enough: true, locked: true, n: band(n) };
 
   const s = list.map((r) => r.monthly).sort((a, b) => a - b);
   // Averages of a fifth of the reports (3 at least) instead of a single person's min / max.
   const edge = Math.max(3, Math.round(n / 5));
+  // Detail describes whole roles only. Of a filtered group just the median is given: figures of one
+  // group could be subtracted from, or matched with, those of another.
+  const filtered = DIMS.some((d) => filters[d]);
   const breakdown = {};
-  for (const d of DIMS.filter((x) => !filters[x])) {
+  for (const d of filtered ? [] : DIMS) {
     breakdown[d] = OPTIONS[d].map((o) => o.id)
       .filter((id) => mayShow(roleRows, { ...filters, [d]: id }))
       .map((id) => {
         const v = list.filter((r) => r[d] === id).map((r) => r.monthly).sort((a, b) => a - b);
-        return { id, n: v.length, med: round500(quantile(v, 0.5)) };
+        return { id, n: band(v.length), med: round500(quantile(v, 0.5)) };
       });
   }
   const basic = {
     enough: true,
     locked: false,
-    n,
+    n: band(n),
     med: round500(quantile(s, 0.5)),
     breakdown,
-    // Only for the whole role: narrowed down by a filter it would describe too few people.
-    gender: DIMS.some((d) => filters[d]) ? null : genderMedians(list),
+    gender: filtered ? null : genderMedians(list),
   };
-  if (n < MIN_DETAIL) return basic;
+  if (n < MIN_DETAIL || filtered) return basic;
   return {
     ...basic,
     avg: round500(mean(s)),

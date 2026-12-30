@@ -110,7 +110,9 @@ export const WORDS = [['sulam', 'סולם'], ['tapuz', 'תפוז'], ['gezer', '�
 
 export const MIN_REPORTS = 10; // below this nothing is shown
 export const MIN_DETAIL = 20; // below this only the median: five figures about ten people would give them all away
-export const MIN_BATCH = 5; // figures of a role change only when at least this many jobs changed
+/** Exact counts are never shown: 163 reports are "100+". */
+export const band = (n) => [1000, 500, 200, 100, 50, 20, 10].find((b) => n >= b) ?? 0;
+export const MIN_BATCH = 10; // figures of a role change only when at least this many jobs changed
 export const MAX_JOBS = 3;
 export const HOURS_PER_MONTH = 182;
 export const MONTHLY_MIN = 3000;

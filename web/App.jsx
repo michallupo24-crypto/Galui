@@ -45,6 +45,7 @@ export default function App() {
   const say = useCallback((text) => { clearTimeout(toastTimer.current); setToast(text); toastTimer.current = setTimeout(() => setToast(''), 3200); }, []);
   const go = useCallback((to, { replace = false, query = '' } = {}) => {
     if (to + query !== window.location.pathname + window.location.search) window.history[replace ? 'replaceState' : 'pushState'](null, '', to + query);
+    if (to === '/') setShow(homeMode());
     setPath(to); setDrawer(false); window.scrollTo(0, 0);
   }, []);
   const search = (f, inUrl = true) => { setFilters(f); if (inUrl && `/search${filterQuery(f)}` !== window.location.pathname + window.location.search) window.history.pushState(null, '', `/search${filterQuery(f)}`); };
@@ -77,23 +78,35 @@ export default function App() {
     document.title = `${screen === '/' ? 'כמה מרוויחים?' : TITLES[screen]} · גלוי`;
   }, [screen]);
 
-  const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/search', { replace: true }); };
+  // Nothing typed here is stored, so a refresh would lose it: ask first.
+  const unsaved = (screen === '/account' && !!report) || (screen === '/report' && !!form.salary);
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const ask = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unsaved]);
+
+  // A search always has its address, so Back returns to exactly this one.
+  useEffect(() => { if (me && screen === '/search' && !filtersFromUrl()) window.history.replaceState(null, '', `/search${filterQuery(filters)}`); }, [me, screen, filters]);
+
+  const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/search', { replace: true, query: filterQuery({ role: m.jobs[0]?.role ?? 'be' }) }); };
   const leave = () => { clearStats(); setMe({ ...me, user: null, jobs: [] }); setMode('new'); setForm(BLANK); setReport(null); go('/', { replace: true }); };
   const startNew = ({ salary, role } = {}) => { setMode('new'); setForm((f) => ({ ...f, ...(salary > 0 && { salary: String(salary), period: 'month' }), ...(role && { role }) })); go('/report'); };
-  const changeShow = (m) => { setShow(m); window.history.pushState(null, '', m === 'see' ? '/' : `/?m=${m}`); };
+  const changeShow = (m) => { if (m === show) return; setShow(m); window.history.pushState(null, '', m === 'see' ? '/' : `/?m=${m}`); };
   // The drawer is a step of its own, so Back closes it.
   const openDrawer = () => { window.history.pushState({ drawer: true }, ''); setDrawer(true); };
   const closeDrawer = () => { if (window.history.state?.drawer) window.history.back(); else setDrawer(false); };
   const startUpdate = (j) => {
     setMode('update'); setJobId(j.id);
-    setForm({ role: j.role, sen: j.sen, edu: j.edu, reg: j.reg || '-', gender: j.gender, salary: String(j.salary), period: j.period }); go('/report');
+    setForm({ role: j.role, sen: j.sen, edu: j.edu, reg: j.reg || '-', gender: j.gender, salary: String(j.salary), period: j.period }); go('/report', { replace: !!window.history.state?.drawer });
   };
-  const startAdd = () => { setMode('add'); setForm(BLANK); go('/report'); };
+  const startAdd = () => { setMode('add'); setForm(BLANK); go('/report', { replace: !!window.history.state?.drawer }); };
 
   const submitReport = async (r) => {
     if (mode === 'new') { setReport(r); go('/account'); return; }
     const m = mode === 'add' ? await api('POST', '/jobs', r) : await api('PUT', `/jobs/${jobId}`, r);
-    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/search', { replace: true });
+    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/search', { replace: true, query: filterQuery({ role: r.role }) });
     say(mode === 'add' ? 'המשרה נוספה. היא תיכנס לנתונים יחד עם עוד דיווחים.' : 'נשמר. העדכון ייכנס לנתונים יחד עם עוד דיווחים.');
   };
   const celebrate = () => { clearTimeout(partyTimer.current); setParty((n) => n + 1); partyTimer.current = setTimeout(() => setParty(0), 3200); };

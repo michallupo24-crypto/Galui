@@ -118,10 +118,12 @@ export function MoneyInput({ value, onChange, label, max = 7, whole = false, gro
     let pos = e.target.selectionStart ?? text.length;
     // Backspace on a comma takes the digit before it.
     if (e.nativeEvent.inputType === 'deleteContentBackward' && text.replace(/,/g, '') === shown.replace(/,/g, '') && pos > 0) { text = text.slice(0, pos - 1) + text.slice(pos); pos -= 1; }
+    // And Delete the digit after it.
+    if (e.nativeEvent.inputType === 'deleteContentForward' && text.replace(/,/g, '') === shown.replace(/,/g, '')) text = text.slice(0, pos) + text.slice(pos + 1);
     const clean = (s) => { const [a, ...b] = s.replace(whole ? /\D/g : /[^\d.]/g, '').split('.'); return a.slice(0, max) + (b.length ? `.${b.join('').slice(0, 2)}` : ''); };
     caret.current = clean(text.slice(0, pos)).length;
     onChange(clean(text));
-    if (clean(text) === String(value)) ref.current.setSelectionRange(pos, pos);
+    if (clean(text) === String(value)) { caret.current = null; const at = Math.min(pos - (text.length - clean(text).length > text.split(',').length - 1 ? 1 : 0), shown.length); requestAnimationFrame(() => ref.current?.setSelectionRange(at, at)); }
   };
   return createElement('input', { ref, inputMode: whole ? 'numeric' : 'decimal', autoComplete: 'off', placeholder: '0', 'aria-label': label, value: shown, onChange: type, style: grow ? { width: `${Math.max(1, shown.length) * 0.6 + 0.2}em` } : undefined });
 }

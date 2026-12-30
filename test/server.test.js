@@ -21,7 +21,7 @@ async function start(t, opts = {}) {
   const db = openDb(':memory:');
   if (opts.demo) seedDemo(db);
   const time = { now: Date.UTC(2026, 0, 1) };
-  const app = createApp({ db, clock: () => time.now, ...opts });
+  const app = createApp({ db, signupsPerDay: 100, clock: () => time.now, ...opts });
   const server = await new Promise((ok) => { const s = app.listen(0, () => ok(s)); });
   t.after(() => server.close());
   const client = () => {
@@ -57,6 +57,8 @@ test('below 10 reports nothing, not even the count; below 20 only the median', (
   const few = combinationStats(rows(19), {}, true);
   assert.deepEqual(Object.keys(few).sort(), ['breakdown', 'enough', 'gender', 'locked', 'med', 'n']);
   assert.ok(combinationStats(rows(20), {}, true).hist);
+  const filtered = combinationStats([...rows(40), ...rows(40, { sen: 's3' })], { sen: 's2' }, true);
+  assert.deepEqual([filtered.med > 0, filtered.hist, filtered.breakdown], [true, undefined, {}]);
 });
 
 test('a small group cannot be worked out by subtraction', () => {
@@ -69,11 +71,15 @@ test('a small group cannot be worked out by subtraction', () => {
   assert.deepEqual([...visibleValues(ok, 'sen')], ['s2', 's3']);
 });
 
-test('outliers are folded into end ranges of 3 or more', () => {
-  const h = histogram([4000, 20000, 20100, 21000, 22000, 23000, 23500, 150000]);
-  assert.ok(h.counts[0] >= 3 && h.counts.at(-1) >= 3);
-  assert.equal(h.counts.reduce((a, b) => a + b), 8);
-  assert.ok(h.start >= 20000);
+test('ranges hold 5 people or more, as percents that add up to 100', () => {
+  const pay = [4000, 20000, 20100, 21000, 22000, 23000, 23500, 24000, 24500, 25000, 25100, 25200, 31000, 32000, 33000, 34000, 35000, 36000, 41000, 150000];
+  const bins = histogram(pay);
+  assert.equal(bins.reduce((a, b) => a + b.share, 0), 100);
+  for (const [k, b] of bins.entries()) {
+    const n = pay.filter((v) => (k === 0 || v >= b.from) && (k === bins.length - 1 || v < b.to)).length;
+    assert.ok(n >= 5, `${b.from}: ${n}`);
+  }
+  assert.ok(!JSON.stringify(bins).includes('count'));
 });
 
 test('jobs belong to their owner, one per role, 3 at most', async (t) => {
@@ -151,8 +157,7 @@ test('random data: no hidden group can be isolated along any single filter', () 
       assert.ok(hidden === 0 || hidden >= 10 || visible.size === 0, `${d}: ${hidden} hidden`);
     }
     const s = combinationStats(list, {}, true);
-    assert.equal(s.hist.counts.reduce((a, b) => a + b), s.n);
-    assert.ok(s.hist.counts[0] >= 3 && s.hist.counts.at(-1) >= 3);
+    assert.equal(s.hist.reduce((a, b) => a + b.share, 0), 100);
     for (const v of [s.med, s.avg, s.low, s.high, s.q1, s.q3]) assert.equal(v % 500, 0);
   }
 });
@@ -240,19 +245,20 @@ const fill = (db, n, over = {}) => { for (let i = 0; i < n; i += 1) {
   db.prepare("INSERT INTO reports (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,'month',?,'2026-01',0)").run(lastInsertRowid, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.salary);
 } };
 
-test('figures change only in batches of 5, never by one report', async (t) => {
+test('figures change only in batches of 10, never by one report', async (t) => {
   const { client, db, time } = await start(t);
   fill(db, 30);
-  const [me, ...others] = await signUpMany(client, 4, { ...REPORT, salary: 90000 });
+  const [me, ...others] = await signUpMany(client, 9, { ...REPORT, salary: 90000 });
   const see = async () => (await me('GET', '/stats?role=be')).body;
-  assert.equal((await see()).n, 30);
+  const before = await see();
   time.now += 8 * DAY;
-  assert.equal((await see()).n, 30, 'four new reports wait');
+  assert.deepEqual(await see(), before, 'nine new reports wait');
   assert.equal((await me('GET', '/me')).body.jobs[0].pending, true);
   await signUpMany(client, 1);
   time.now += 8 * DAY;
   const after = await see();
-  assert.equal(after.n, 35);
+  assert.notDeepEqual(after, before);
+  assert.equal(after.n, 20, 'counts are given in bands');
   assert.equal((await me('GET', '/me')).body.jobs[0].pending, false);
   // An update by one person changes nothing yet either, and keeps the old salary in their history.
   const { id } = (await me('GET', '/me')).body.jobs[0];
@@ -264,23 +270,26 @@ test('figures change only in batches of 5, never by one report', async (t) => {
   // No moment is kept: published reports lose their date, sessions end on whole days.
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reports r JOIN published p ON p.report_id = r.id WHERE r.publish_at <> 0').get().n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sessions WHERE expires_at % 86400000 <> 0').get().n, 0);
-  assert.equal(others.length, 3);
+  assert.equal(others.length, 8);
 });
 
-test('deleting an account needs the password, unlinks at once and leaves the figures within 30 days', async (t) => {
+test('deleting an account needs the password, unlinks at once and leaves the figures with the next batch', async (t) => {
   const { client, db, time } = await start(t);
   fill(db, 30);
-  const [c] = await signUpMany(client, 5);
+  const [c] = await signUpMany(client, 10);
   time.now += 8 * DAY;
   await c('GET', '/stats?role=be');
   assert.equal((await c('DELETE', '/me', { password: 'wrong-pass-1' })).status, 403);
   assert.equal((await c('DELETE', '/me', { password: 'sod-gadol-1' })).status, 200);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM published WHERE job_id IS NULL').get().n, 1);
-  assert.equal((await c('GET', '/stats?role=be')).body.n, 35);
-  for (const [table, left] of [['users', 4], ['jobs', 34], ['reports', 34], ['sessions', 4], ['recovery_codes', 32]]) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, left, table);
-  time.now += 30 * DAY;
+  for (const [table, left] of [['published', 40], ['users', 9], ['jobs', 39], ['reports', 39], ['sessions', 9], ['recovery_codes', 72]]) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, left, table);
+  time.now += 60 * DAY;
   await c('GET', '/stats?role=be');
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM published').get().n, 34);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM published').get().n, 40, 'one deletion alone changes nothing');
+  await signUpMany(client, 9);
+  time.now += 8 * DAY;
+  await c('GET', '/stats?role=be');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM published').get().n, 48);
 });
 
 test('one filter at a time', async (t) => {
@@ -308,11 +317,18 @@ test('women and men: medians only, from 10 on each side, never within a filter',
 test('/roles counts only roles that may be shown', async (t) => {
   const { client, db } = await start(t);
   fill(db, 9); fill(db, 12, all('tc'));
-  assert.deepEqual((await client()('GET', '/roles')).body.counts, { tc: 12 });
+  assert.deepEqual((await client()('GET', '/roles')).body.counts, { tc: 10 });
 });
 
 test('one limit per IPv6 network, however the address is written', () => {
   assert.equal(addressKey('2001:db8::1'), addressKey('2001:db8:0:0:9::2'));
   assert.notEqual(addressKey('2001:db8:0:1::1'), addressKey('2001:db8::1'));
   assert.equal(addressKey('::ffff:1.2.3.4'), '::ffff:1.2.3.4');
+});
+
+test('5 sign-ups a day from one address', async (t) => {
+  const { client } = await start(t, { signupsPerDay: 5 });
+  const codes = [];
+  for (let i = 0; i < 6; i += 1) codes.push((await client()('POST', '/signup', account())).status);
+  assert.deepEqual(codes, [201, 201, 201, 201, 201, 429]);
 });

@@ -13,29 +13,32 @@ const SOURCES = {
 export default function Roles({ onPick }) {
   const [src, setSrc] = useState('cbs');
   const [q, setQ] = useState('');
+  const [all, setAll] = useState(false);
   const [counts, setCounts] = useState({});
   useEffect(() => { api('GET', '/roles').then((r) => setCounts(r.counts), () => {}); }, []);
 
   const query = q.trim();
-  const match = (r) => matchesRole(r, query, OFFICIAL[r.id]?.title);
-  const inSource = (k) => ROLES.filter((r) => OFFICIAL[r.id]?.src === k).length;
+  const match = (r) => matchesRole(r, query, `${OFFICIAL[r.id]?.title ?? ''} ${r.id === 'be' ? 'frontend' : ''}`);
+  // Backend and frontend share one official figure, so they are one row here.
+  const listed = (k) => ROLES.filter((r) => OFFICIAL[r.id]?.src === k && r.id !== 'fe').map((r) => (r.id === 'be' ? { ...r, l: 'מתכנת/ת' } : r));
+  const inSource = (k) => listed(k).length;
   const [, field, about] = SOURCES[src];
-  const rows = ROLES.filter((r) => OFFICIAL[r.id]?.src === src).sort((a, b) => OFFICIAL[b.id][field] - OFFICIAL[a.id][field]);
+  const rows = listed(src).sort((a, b) => OFFICIAL[b.id][field] - OFFICIAL[a.id][field]);
   const max = OFFICIAL[rows[0].id][field];
   const shown = rows.filter(match);
   const elsewhere = query ? ROLES.filter((r) => match(r) && OFFICIAL[r.id]?.src !== src) : ROLES.filter((r) => !OFFICIAL[r.id]);
 
   return (
     <Page title="כל המקצועות" lead="מהגבוה לנמוך, לפי נתונים רשמיים. לוחצים על תפקיד כדי לראות עוד."
-      below={!!elsewhere.length && <section><h2 className="h2">{query ? 'נמצא גם מחוץ לרשימה הזו' : 'בלי נתון רשמי מתאים'}</h2><div className="wrap">{elsewhere.map((r) => <button type="button" className="btn white" key={r.id} onClick={() => onPick(r.id)}>{r.l}</button>)}</div></section>}>
+      below={!!elsewhere.length && <section><h2 className="h2">{query ? (shown.length ? 'נמצא גם מחוץ לרשימה הזו' : 'נמצא מחוץ לרשימה הזו') : 'בלי נתון רשמי מתאים'}</h2><div className="wrap">{elsewhere.map((r) => <button type="button" className="btn white" key={r.id} onClick={() => onPick(r.id)}>{r.l}</button>)}</div></section>}>
       <div className="tools">
         <input className="search-field" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש מקצוע" aria-label="חיפוש מקצוע" />
         <div className="segments dark">{Object.entries(SOURCES).map(([k, [l]]) => <button type="button" key={k} aria-pressed={src === k} onClick={() => setSrc(k)}>{l} ({inSource(k)})</button>)}</div>
       </div>
       <div className="ranking" key={src}>
-        {shown.map((r, i) => {
+        {(all || query ? shown : shown.slice(0, 15)).map((r, i) => {
           const o = OFFICIAL[r.id];
-          const details = [o.title !== r.l && o.title, src === 'mof' && `${o.body}, ${o.year}`, counts[r.id] && `${counts[r.id]} דיווחים בגלוי`].filter(Boolean).join(' · ');
+          const details = [o.title !== r.l && o.title, src === 'mof' && `${o.body}, ${o.year}`, counts[r.id] && `${counts[r.id]}+ דיווחים בגלוי`].filter(Boolean).join(' · ');
           return (
             <button type="button" className="rank" key={r.id} onClick={() => onPick(r.id)}>
               <span className="name">{r.l}<small>{details}</small></span>
@@ -44,8 +47,9 @@ export default function Roles({ onPick }) {
             </button>
           );
         })}
-        {!shown.length && <p className="who">אין כאן מקצוע כזה.</p>}
+        {!shown.length && <p className="who">{elsewhere.length ? 'לא ברשימה הזו, אבל נמצא למטה.' : 'אין מקצוע כזה. אפשר לנסות מילה אחרת.'}</p>}
       </div>
+      {!all && !query && shown.length > 15 && <button type="button" className="ghost" onClick={() => setAll(true)}>עוד {shown.length - 15} מקצועות</button>}
       <p className="source">{about} מקור: {officialSource({ src })}.</p>
     </Page>
   );

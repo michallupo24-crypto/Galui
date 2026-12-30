@@ -28,7 +28,7 @@ export const still = () => window.matchMedia('(prefers-reduced-motion: reduce)')
  * Moves the children of a box like balls: they drop in, bounce, scatter from the pointer and roll home.
  * homes: [{ x, y }] measured from the top left. Runs only while something moves.
  */
-export function useBalls(box, homes) {
+export function useBalls(box, homes, near = false) {
   const balls = useRef([]);
   const wake = useRef(() => {});
   useEffect(() => {
@@ -37,7 +37,7 @@ export function useBalls(box, homes) {
     const dots = [...el.querySelectorAll('.ball')];
     const calm = still();
     const old = balls.current;
-    balls.current = homes.map((h, i) => old[i] ?? { x: h.x, y: calm ? h.y : -40 - (h.x / (el.clientWidth || 1)) * 500 - Math.random() * 160, vx: 0, vy: 0 });
+    balls.current = homes.map((h, i) => old[i] ?? { x: h.x, y: calm ? h.y : near ? h.y - 120 - Math.random() * 160 : -40 - (h.x / (el.clientWidth || 1)) * 500 - Math.random() * 160, vx: 0, vy: 0 });
     let raf = 0;
     let last = 0;
     let mouse = null;

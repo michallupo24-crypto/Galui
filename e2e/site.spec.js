@@ -52,6 +52,10 @@ test('visitor reports, creates an account and sees the numbers', async ({ page }
   await button(page, 'לשעה').click();
   await expect(salary).toHaveValue('35.4');
   await button(page, 'לחודש').click();
+  await salary.fill('25000');
+  await salary.evaluate((el) => el.setSelectionRange(3, 3)); // right after the comma
+  await page.keyboard.press('Backspace');
+  await expect(salary).toHaveValue('2,000');
   await salary.fill('150000');
   await button(page, 'המשך').click();
   await expect(page.getByRole('alert')).toContainText('לוחצים שוב');
@@ -125,10 +129,10 @@ test('member: people like me, chart by keyboard, shared link, comparison', async
   await expect(page).toHaveURL(/role=be&sen=s2$/);
   await expect(page.locator('.blank').nth(1)).toContainText('3–4 שנים');
   await expect(page.locator('.ball[data-same]')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'מגדר', exact: true })).toHaveCount(0);
+  await expect(page.locator('.who').first()).toContainText('החציון של כל התפקיד');
   await page.locator('.bin').first().focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.under-chart')).toContainText(/₪.*דיווח/);
+  await expect(page.locator('.under-chart')).toContainText(/₪.*% מהמדווחים/);
   await page.reload();
   await expect(page.locator('.blank').nth(1)).toContainText('3–4 שנים');
 
@@ -142,9 +146,13 @@ test('member: people like me, chart by keyboard, shared link, comparison', async
   await expect(page.locator('.lane')).toHaveCount(1);
   await page.goBack();
   await expect(page.locator('.blank').nth(1)).toContainText('3–4 שנים');
-  await page.getByRole('button', { name: /^החשבון שלי/ }).click();
+  await page.goBack();
+  await expect(page.locator('.blank').nth(1)).toContainText('בכל ותק ואזור');
+  const me = page.getByRole('button', { name: /^החשבון שלי/ });
+  await me.click();
   await page.goBack(); // closes the drawer, stays on the page
   await expect(page.locator('.drawer')).toHaveCount(0);
+  await expect(me).toBeFocused();
   await expect(page).toHaveURL(/search/);
 });
 
@@ -185,6 +193,8 @@ test('all roles: ranking, search, and on to one role', async ({ page }) => {
   const at = await page.locator('.rank .ball').evaluateAll((all) => all.map((x) => x.getBoundingClientRect().x));
   expect([...at].sort((a, b) => b - a)).toEqual(at); // the balls follow the order of the salaries
   await healthy(page);
+  await page.getByRole('button', { name: /^עוד \d+ מקצועות/ }).click();
+  expect(await page.locator('.rank').count()).toBeGreaterThan(40);
   await page.getByRole('button', { name: /^מגזר ציבורי/ }).click();
   await expect(page.locator('.rank').first()).toContainText('מומחה');
   await page.getByLabel('חיפוש מקצוע').fill('חשמל');
@@ -245,4 +255,17 @@ test('the first to report a role sees their salary against the official figure',
   await healthy(page);
   await page.goto('/search?role=be&sen=s2&edu=e2'); // an old link with two filters keeps the first
   await expect(page.locator('.figure')).toHaveText(/^₪\d\d,\d00$/);
+});
+
+test('the home link always leads to the first mode, and Back walks through the modes', async ({ page }) => {
+  await page.goto('/');
+  await button(page, 'לנחש').click();
+  await button(page, 'איפה אני?').click();
+  await page.getByLabel('השכר שלי, ברוטו לחודש').fill('9000');
+  await page.goBack();
+  await expect(button(page, 'לנחש')).toHaveAttribute('aria-pressed', 'true');
+  await page.goForward();
+  await expect(page.getByLabel('השכר שלי, ברוטו לחודש')).toHaveValue('9,000'); // still there
+  await page.getByRole('link', { name: 'בית', exact: true }).first().click();
+  await expect(button(page, 'להכיר')).toHaveAttribute('aria-pressed', 'true');
 });

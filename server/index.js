@@ -13,6 +13,7 @@ const app = createApp({
   demo,
   secureCookies: env.NODE_ENV === 'production',
   trustProxy: Number(env.TRUST_PROXY || 0),
+  signupsPerDay: Number(env.SIGNUPS_PER_DAY || 5),
   distDir: fileURLToPath(new URL('../dist', import.meta.url)),
 });
 if (env.NODE_ENV === 'production' && !env.TRUST_PROXY) console.warn('TRUST_PROXY is not set: behind a proxy, all visitors would share one rate limit.');

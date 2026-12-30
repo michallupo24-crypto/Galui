@@ -22,8 +22,10 @@ export default function Search({ demo, filters, setFilters, chosen, jobs, member
 
   useEffect(() => {
     let live = true;
-    fetchStats(filters).then(
-      (stats) => { if (live) { setErr(''); setData({ filters, stats }); } },
+    // A filtered group has only a median; it is shown on the distribution of the whole role.
+    const whole = { role: filters.role, sen: '', edu: '', reg: '' };
+    Promise.all([fetchStats(filters), fetchStats(whole)]).then(
+      ([stats, base]) => { if (live) { setErr(''); setData({ filters, stats, base }); } },
       (e) => { if (live) setErr(e.message); },
     );
     return () => { live = false; };
@@ -42,6 +44,7 @@ export default function Search({ demo, filters, setFilters, chosen, jobs, member
 
   const [stat, setStat] = useState('med');
   const unlocked = s?.enough && !s.locked;
+  const alone = member && mine && !DIMS.some((d) => shown[d]);
 
   return (
     <main>
@@ -56,13 +59,13 @@ export default function Search({ demo, filters, setFilters, chosen, jobs, member
           </div>}
           {err && <div className="notice"><Alert>{err}</Alert><button type="button" className="ghost" onClick={() => setAttempt(attempt + 1)}>לנסות שוב</button></div>}
           {!s && !err && <div className="waiting" role="status" aria-label="טוען" />}
-          {!err && unlocked && <Results demo={demo} s={s} shown={shown} mine={mine} stat={stat} setStat={setStat} />}
-          {!err && s && !s.enough && member && mine && <Alone role={shown.role} mine={mine} pick={pick} />}
-          {!err && s && !unlocked && !(!s.enough && member && mine) && <Closed demo={demo} s={s} shown={shown} pick={pick} mine={mine} member={member} onContribute={onContribute} />}
+          {!err && unlocked && <Results demo={demo} s={s} base={data.base} shown={shown} mine={mine} stat={stat} setStat={setStat} />}
+          {!err && s && !s.enough && alone && <Alone role={shown.role} mine={mine} pick={pick} />}
+          {!err && s && !unlocked && !(!s.enough && alone) && <Closed demo={demo} s={s} shown={shown} pick={pick} mine={mine} member={member} onContribute={onContribute} />}
         </div>
       </section>
       {!err && s && <div className="in below">
-        {unlocked && <Breakdown s={s} shown={shown} pick={pick} />}
+        {data.base.breakdown && <Breakdown s={data.base} shown={shown} pick={pick} />}
         <Official role={shown.role} />
       </div>}
     </main>
@@ -87,7 +90,7 @@ function Official({ role }) {
 function Closed({ demo, s, shown, pick, mine, member, onContribute }) {
   const active = DIMS.filter((d) => shown[d]);
   const o = !s.enough && OFFICIAL[shown.role];
-  const text = s.enough ? `${s.n} דיווחים${demo ? ' מומצאים' : ''} מחכים כאן`
+  const text = s.enough ? `${s.n}+ דיווחים${demo ? ' לדוגמה' : ''} מחכים כאן`
     : 'עוד אין מספיק דיווחים';
   return (
     <>
@@ -98,7 +101,7 @@ function Closed({ demo, s, shown, pick, mine, member, onContribute }) {
       </div>
       <Heap n={s.enough ? s.n : 3} asleep />
       <div className="under">
-        {!s.enough && active.length > 0 ? <div className="toolbar">{active.map((d) => <button type="button" key={d} className="ghost" onClick={() => pick(d, '')}>אצל כולם</button>)}</div> : <p>{member ? '' : 'בלי שם, מייל או טלפון. כ-2 דקות.'}</p>}
+        {!s.enough && active.length > 0 ? <div className="toolbar">{active.map((d) => <button type="button" key={d} className="ghost" onClick={() => pick(d, '')}>בלי סינון</button>)}</div> : <p>{member ? '' : 'בלי שם, מייל או טלפון. כ-2 דקות.'}</p>}
         {!member && <button type="button" className="btn accent" onClick={() => onContribute({ role: shown.role })}>להוסיף את השכר שלי</button>}
       </div>
     </>
@@ -117,7 +120,7 @@ function Alone({ role, mine, pick }) {
     <>
       <div className="read">
         <div><p className="who big">{!o ? 'הדיווח הראשון שלך נשמר' : gap === 0 ? 'בדיוק הנתון הרשמי' : <>{gap > 0 ? 'גבוה' : 'נמוך'} ב-<span className="hot" dir="ltr">{money(Math.abs(gap))}</span> מה{o.med ? 'חציון' : 'ממוצע'} הרשמי</>}</p>
-          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. `}כשיצטברו {MIN_REPORTS} דיווחים בתפקיד הזה, הם ייפתחו כאן.</p></div>
+          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. הוא ישן יותר ומתאר אוכלוסייה אחרת, ולכן ההשוואה מקורבת. `}כשיצטברו {MIN_REPORTS} דיווחים בתפקיד הזה, הם ייפתחו כאן.</p></div>
         <div className="figure" dir="ltr"><i>₪</i>{mine.monthly.toLocaleString('he-IL')}</div>
       </div>
       {o?.src === 'cbs' && <Pile classOf={(j) => (j.id === (role === 'fe' ? 'be' : role) ? '' : 'dim')} hero={{ value: mine.monthly, mood: 'glad' }} />}
@@ -143,9 +146,10 @@ function Heap({ n, asleep }) {
   return <div className={`sleepers ${asleep ? 'breathing' : ''}`} ref={ref} aria-hidden="true" style={{ '--r': `${r}px`, height: r * 2 + Math.max(0, level - 1) * r * 1.75 + 6 }}>{balls.map(([x, y], i) => <i key={i} className={`ball ${asleep ? 'asleep' : ''}`} style={{ left: x, bottom: y - r }} />)}</div>;
 }
 
-function Results({ demo, s, shown, mine, stat, setStat }) {
+function Results({ demo, s, base, shown, mine, stat, setStat }) {
   const o = OFFICIAL[shown.role];
-  const detailed = s.n >= MIN_DETAIL;
+  const detailed = !!s.hist;
+  const group = DIMS.find((d) => shown[d]);
   const official = stat === 'off' && o;
   const key = detailed && STATS[stat] ? stat : 'med';
   const target = official ? o.med ?? o.avg : s[key];
@@ -158,22 +162,21 @@ function Results({ demo, s, shown, mine, stat, setStat }) {
     <>
       <div className="read">
         <div>
-          <p className="who">{detailed ? <>כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></> : `${s.n} דיווחים. עד ${MIN_DETAIL} מציגים רק חציון, כדי שאף אחד לא ייחשף.`}</p>
-          <p className="note">{note}{!official && detailed && ` ${s.n} דיווחים${demo ? ' מומצאים' : ''}, לא מתוקנים להיקף משרה.`}{mine && detailed && <strong> השכר שלך {standing(s, mine.monthly)}.</strong>}</p>
+          <p className="who">{detailed ? <>כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></> : group ? <>החציון של כל התפקיד: <span dir="ltr">{money(base.med)}</span></> : `מתחת ל-${MIN_DETAIL} דיווחים מציגים רק חציון, כדי שאף אחד לא ייחשף.`}</p>
+          <p className="note">{note}{!official && ` ${s.n}+ דיווחים${demo ? ' לדוגמה' : ''}, בלי התאמה למשרה חלקית.`}{mine && detailed && <strong> השכר שלך {standing(s.hist, mine.monthly)}.</strong>}</p>
           <div className="stats" role="group" aria-label="מה מציגים">{choices.map(([k, l]) => <button type="button" key={k} aria-pressed={k === (official ? 'off' : key)} onClick={() => setStat(k)}>{l}</button>)}</div>
         </div>
         <div className="figure" dir="ltr"><i>₪</i>{(official ? money(value) : rounded(value)).slice(1)}</div>
       </div>
-      {detailed ? <Chart hist={s.hist} q1={s.q1} q3={s.q3} stat={{ value: target, label: name }} you={mine?.monthly} /> : <Heap n={s.n} />}
+      {base.hist ? <Chart hist={base.hist} q1={base.q1} q3={base.q3} stat={{ value: target, label: group && !official ? 'החציון שלהם' : name }} you={mine?.monthly} /> : <Heap n={s.n} />}
     </>
   );
 }
 
 /** Estimated from the salary ranges: an exact rank would let someone probe other people's figures. */
-function standing({ hist, n }, monthly) {
-  const i = Math.floor((monthly - hist.start) / hist.width);
-  const below = hist.counts.slice(0, Math.max(0, i)).reduce((a, b) => a + b, 0) + (hist.counts[i] ?? 0) / 2;
-  const pct = Math.round((below / n) * 20) * 5;
+function standing(hist, monthly) {
+  const share = hist.reduce((sum, b, i) => sum + (monthly >= b.to && i < hist.length - 1 ? b.share : monthly >= b.from ? b.share / 2 : 0), 0);
+  const pct = Math.round(share / 5) * 5;
   if (pct <= 5) return 'בין הנמוכים בצירוף הזה';
   if (pct >= 95) return 'בין הגבוהים בצירוף הזה';
   return `גבוה מכ-${pct}% מהדיווחים`;
@@ -197,7 +200,7 @@ function Breakdown({ s, shown, pick }) {
       {dim !== 'gender' && <div className="list">
         {s.breakdown[dim].map((b) => (
           <button type="button" key={b.id} className="line" onClick={() => pick(dim, b.id)}>
-            <span>{label(dim, b.id)}</span><i /><span className="small muted">{b.n} דיווחים</span><b dir="ltr">{money(b.med)}</b>
+            <span>{label(dim, b.id)}</span><i /><span className="small muted">{b.n}+ דיווחים</span><b dir="ltr">{money(b.med)}</b>
           </button>
         ))}
       </div>}

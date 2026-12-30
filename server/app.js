@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  CODE_COUNT, CODE_RE, DIMS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, ROLES, isHandle, passwordScore, toMonthly,
+  CODE_COUNT, CODE_RE, DIMS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, ROLES, band, isHandle, passwordScore, toMonthly,
 } from '../shared/catalog.js';
 import { transaction } from './db.js';
 import { combinationStats, peerFilters, publishedRows } from './stats.js';
@@ -45,7 +45,7 @@ function parseCodes(c) {
   return c;
 }
 
-export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, clock = Date.now }) {
+export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, signupsPerDay = 5, clock = Date.now }) {
   const app = express();
   const COOKIE = cookieName(secureCookies);
   app.disable('x-powered-by');
@@ -80,7 +80,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   });
 
   const limits = {
-    signup: limiter(10, 60 * MINUTE),
+    signup: limiter(signupsPerDay, DAY),
     loginIp: limiter(30, 15 * MINUTE),
     loginHandle: limiter(10, 15 * MINUTE),
     write: limiter(30, 60 * MINUTE),
@@ -139,7 +139,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     const counts = {};
     for (const { id } of ROLES) {
       const n = publishedRows(db, id, { now: clock(), demo }).length;
-      if (n >= MIN_REPORTS) counts[id] = n;
+      if (n >= MIN_REPORTS) counts[id] = band(n);
     }
     res.json({ counts });
   });
@@ -286,7 +286,11 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     limit('loginHandle', req.user.handle);
     const hash = await slowHash(String(req.body.password ?? '').slice(0, 200), req.user.pass_salt);
     if (!same(hash, req.user.pass_hash)) throw new HttpError(403, 'credentials', 'הסיסמה לא נכונה.');
-    db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+    transaction(db, () => {
+      // The figures keep their rows until the next batch, without any link back.
+      db.prepare('UPDATE published SET job_id = NULL, report_id = NULL WHERE job_id IN (SELECT id FROM jobs WHERE user_id = ?)').run(req.user.id);
+      db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+    });
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); // the write-ahead log must not keep a copy
     clearSession(res).json({ ok: true });
   });

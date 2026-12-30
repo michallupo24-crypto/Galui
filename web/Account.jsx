@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { generateCodes, passwordScore, randomHandle } from '../shared/catalog.js';
 import { api, hebrewWord, label, monthName, money } from './lib.js';
 import { Alert, Avatar, Codes, Page, PasswordInput, describe } from './parts.jsx';
@@ -23,7 +23,7 @@ export function CreateAccount({ account, setAccount, onCreate, onBack }) {
   const [rolling, setRolling] = useState(false);
   const [password, setPassword] = useState('');
   const [saved, setSaved] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const timer = useRef();
   useEffect(() => () => clearInterval(timer.current), []);
@@ -41,12 +41,12 @@ export function CreateAccount({ account, setAccount, onCreate, onBack }) {
   const submit = async (e) => {
     e.preventDefault();
     if (rolling) return;
-    if (passwordScore(password) < 2) { document.getElementById('pass').focus(); setErr('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.'); return; }
-    if (!saved) { setErr('צריך לאשר ששמרת את שם המשתמש ואת קודי השחזור.'); return; }
-    setBusy(true); setErr('');
+    if (passwordScore(password) < 2) { document.getElementById('pass').focus(); setErr({ at: 'pass', text: 'הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.' }); return; }
+    if (!saved) { setErr({ at: 'saved', text: 'צריך לאשר ששמרת את שם המשתמש ואת קודי השחזור.' }); return; }
+    setBusy(true); setErr(null);
     try { await onCreate({ handle, password, codes }); } catch (x) {
       if (x.code === 'handle_taken') { setHandle(randomHandle()); setSaved(false); }
-      setErr(x.message); setBusy(false);
+      setErr({ at: 'end', text: x.message }); setBusy(false);
     }
   };
   const parts = handle.split('.');
@@ -63,15 +63,17 @@ export function CreateAccount({ account, setAccount, onCreate, onBack }) {
         <section className="card tight">
           <input type="text" name="username" autoComplete="username" value={handle} readOnly hidden />
           <label className="h3" htmlFor="pass">סיסמה</label>
-          <PasswordInput id="pass" value={password} autoComplete="new-password" onChange={(v) => { setPassword(v); setErr(''); }} />
+          <PasswordInput id="pass" value={password} autoComplete="new-password" onChange={(v) => { setPassword(v); setErr(null); }} />
           <Strength password={password} />
+          <Alert>{err?.at === 'pass' && err.text}</Alert>
         </section>
         <section className="card">
           <div className="row between"><h2 className="h3">קודי שחזור</h2><span className="small muted">אין שחזור דרך מייל. כל קוד עובד פעם אחת.</span></div>
           <Codes codes={codes} handle={handle} />
-          <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); setErr(''); }} /><span>שמרתי את שם המשתמש ואת הקודים במקום בטוח</span></label>
+          <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); setErr(null); }} /><span>שמרתי את שם המשתמש ואת הקודים במקום בטוח</span></label>
+          <Alert>{err?.at === 'saved' && err.text}</Alert>
         </section>
-        <Alert>{err}</Alert>
+        <Alert>{err?.at === 'end' && err.text}</Alert>
         <div className="row between"><button type="button" className="link" onClick={onBack}>חזרה</button><button type="submit" className="btn accent" disabled={busy}>{busy ? 'רגע…' : 'לראות כמה מרוויחים'}</button></div>
       </form>} />
   );
@@ -151,7 +153,7 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onLogo
   const [changing, setChanging] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState('');
-  useEffect(() => { ref.current.showModal(); }, []);
+  useLayoutEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []); // closing returns focus to the button
   const attempt = async (fn) => { setErr(''); try { await fn(); } catch (x) { setErr(x.message); } };
   const newCodes = () => attempt(async () => {
     const next = generateCodes();

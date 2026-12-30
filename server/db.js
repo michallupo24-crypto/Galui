@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS published (
 );
 CREATE INDEX IF NOT EXISTS published_role ON published(role);
 CREATE INDEX IF NOT EXISTS published_job ON published(job_id);
-CREATE TABLE IF NOT EXISTS refreshes (role TEXT PRIMARY KEY, day INTEGER NOT NULL);
 `;
 
 export function openDb(path) {

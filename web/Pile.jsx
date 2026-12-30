@@ -23,8 +23,8 @@ export default function Pile({ classOf, onPick, slider, hero, answer, guess, jum
   const press = useRef(null);
   const narrow = width < 640;
   const low = window.innerHeight < 500;
-  const tall = low ? 210 : narrow ? 300 : 400;
-  const r = Math.max(low ? 8 : 10, Math.min(low ? 13 : 21, width / 32));
+  const tall = low ? 210 : narrow ? 246 : 400;
+  const r = Math.max(low ? 8 : 10, Math.min(low ? 13 : 19, width / 32));
   const pad = r + 6;
   const at = (v) => pad + ((clamp(v) - MIN) / (MAX - MIN)) * (width - pad * 2);
   const homes = useMemo(() => (width ? pile(JOBS.map((j) => at(j.value)), r, r).map((p) => ({ x: Math.max(r, Math.min(width - r, p.x)), y: tall - p.y })) : []),
@@ -36,7 +36,7 @@ export default function Pile({ classOf, onPick, slider, hero, answer, guess, jum
   const landed = hero && !hero.held && !answer && hero.value;
   useEffect(() => {
     if (!landed) return undefined;
-    const t = setTimeout(() => hop.current(at(landed)), 240); // the neighbours feel it land
+    const t = setTimeout(() => hop.current(at(landed)), 600); // the neighbours feel it land
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landed]);

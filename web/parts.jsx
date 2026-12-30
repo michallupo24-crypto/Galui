@@ -47,18 +47,18 @@ function useTray(open, setOpen) {
 
 const Blank = ({ id, name, text, set, open, onClick }) => <button type="button" data-blank={id} className={`blank ${set ? 'set' : ''}`} aria-expanded={open} aria-label={`${name}: ${text}`} onClick={onClick}>{text}</button>;
 
-/** "כמה מרוויחים בתפקיד X, אצל Y": a role and at most one way to narrow it down. */
+/** "כמה מרוויחים בתפקיד X, עם Y": a role and at most one way to narrow it down. */
 export function SearchSentence({ filters, open, setOpen, pick }) {
   const dim = DIMS.find((d) => filters[d]);
   const toggle = (k) => () => setOpen(open === k ? null : k);
   const tray = useTray(open, setOpen);
   return (
     <div {...tray}>
-      <div className="sentence">בתפקיד <Blank id="role" name="תפקיד" text={label('role', filters.role)} set open={open === 'role'} onClick={toggle('role')} /> <Blank id="who" name="אצל מי" text={dim ? phrase[dim](filters[dim]) : 'אצל כולם'} set={!!dim} open={open === 'who'} onClick={toggle('who')} /></div>
+      <div className="sentence">בתפקיד <Blank id="role" name="תפקיד" text={label('role', filters.role)} set open={open === 'role'} onClick={toggle('role')} /> <Blank id="who" name="סינון" text={dim ? phrase[dim](filters[dim]) : 'בכל ותק ואזור'} set={!!dim} open={open === 'who'} onClick={toggle('who')} /></div>
       {open === 'role' && <RoleTray value={filters.role} close={() => setOpen(null)} pick={(id) => pick('role', id)} />}
       {open === 'who' && (
-        <section className="tray" tabIndex={-1} aria-label="אצל מי">
-          <div className="row between"><Chip on={!dim} onClick={() => pick(null)}>אצל כולם</Chip><Close onClick={() => setOpen(null)} /></div>
+        <section className="tray" tabIndex={-1} aria-label="סינון">
+          <div className="row between"><Chip on={!dim} onClick={() => pick(null)}>בלי סינון</Chip><Close onClick={() => setOpen(null)} /></div>
           <div className="role-groups">{DIMS.map((d) => <div key={d}><h3>{DIM_LABEL[d]}</h3><div className="wrap">{OPTIONS[d].map((o) => <Chip key={o.id} on={filters[d] === o.id} onClick={() => pick(d, o.id)}>{o.l}</Chip>)}</div></div>)}</div>
         </section>
       )}
