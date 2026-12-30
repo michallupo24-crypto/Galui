@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../server/db.js';
+import { addressKey } from '../server/auth.js';
 import { seedDemo } from '../server/demo.js';
 import { combinationStats, genderMedians, histogram, peerFilters, visibleValues } from '../server/stats.js';
 import { DIMS, OPTIONS } from '../shared/catalog.js';
@@ -37,6 +38,7 @@ async function start(t, opts = {}) {
   return { db, time, client };
 }
 const account = (over = {}) => ({ handle: randomHandle(), password: 'sod-gadol-1', codes: generateCodes(), report: REPORT, ...over });
+const all = (role) => ({ ...REPORT, role });
 const rows = (n, o = {}) => Array.from({ length: n }, (_, i) => ({ sen: 's2', edu: 'e2', reg: 'r0', monthly: 20000 + i * 700, ...o }));
 
 test('random handles are always valid', () => {
@@ -50,18 +52,20 @@ test('visitors get no salary figure', async (t) => {
   assert.deepEqual(Object.keys(body).sort(), ['enough', 'locked', 'n']);
 });
 
-test('fewer than 5 reports: nothing, not even the count', () => {
-  assert.deepEqual(combinationStats(rows(4), {}, true), { enough: false, locked: false });
-  assert.equal(combinationStats(rows(5), {}, true).enough, true);
+test('below 10 reports nothing, not even the count; below 20 only the median', () => {
+  assert.deepEqual(combinationStats(rows(9), {}, true), { enough: false, locked: false });
+  const few = combinationStats(rows(19), {}, true);
+  assert.deepEqual(Object.keys(few).sort(), ['breakdown', 'enough', 'gender', 'locked', 'med', 'n']);
+  assert.ok(combinationStats(rows(20), {}, true).hist);
 });
 
 test('a small group cannot be worked out by subtraction', () => {
-  const list = [...rows(20), ...rows(8, { sen: 's3' }), ...rows(2, { sen: 's4' })];
+  const list = [...rows(20), ...rows(12, { sen: 's3' }), ...rows(2, { sen: 's4' })];
   assert.deepEqual([...visibleValues(list, 'sen')], ['s2']);
   assert.equal(combinationStats(list, { sen: 's3' }, true).enough, false);
   assert.deepEqual(combinationStats(list, {}, true).breakdown.sen.map((x) => x.id), ['s2']);
   // Two small groups that hide each other need no extra hiding.
-  const ok = [...rows(20), ...rows(8, { sen: 's3' }), ...rows(3, { sen: 's4' }), ...rows(3, { sen: 's0' })];
+  const ok = [...rows(20), ...rows(12, { sen: 's3' }), ...rows(6, { sen: 's4' }), ...rows(5, { sen: 's0' })];
   assert.deepEqual([...visibleValues(ok, 'sen')], ['s2', 's3']);
 });
 
@@ -70,28 +74,6 @@ test('outliers are folded into end ranges of 3 or more', () => {
   assert.ok(h.counts[0] >= 3 && h.counts.at(-1) >= 3);
   assert.equal(h.counts.reduce((a, b) => a + b), 8);
   assert.ok(h.start >= 20000);
-});
-
-test('signup, delayed publication, update keeps the old report until the new one is out', async (t) => {
-  const { client, time } = await start(t);
-  const clients = [];
-  for (let i = 0; i < 5; i += 1) {
-    const c = client(); clients.push(c);
-    const r = await c('POST', '/signup', account());
-    assert.equal(r.status, 201);
-    assert.equal(r.body.jobs[0].pending, true);
-  }
-  const me = clients[0];
-  assert.equal((await me('GET', '/stats?role=be')).body.enough, false);
-  time.now += 7 * DAY;
-  assert.equal((await me('GET', '/stats?role=be')).body.med, 28000);
-  const { id } = (await me('GET', '/me')).body.jobs[0];
-  assert.equal((await me('PUT', `/jobs/${id}`, { ...REPORT, salary: 90000 })).body.jobs[0].pending, true);
-  assert.equal((await me('GET', '/stats?role=be')).body.avg, 28000);
-  time.now += 7 * DAY;
-  const after = (await me('GET', '/stats?role=be')).body;
-  assert.equal(after.n, 5);
-  assert.equal(after.avg, 40500);
 });
 
 test('jobs belong to their owner, one per role, 3 at most', async (t) => {
@@ -131,16 +113,6 @@ test('password guessing is limited per account', async (t) => {
   assert.equal(last.status, 429);
 });
 
-test('deleting an account removes every trace of it', async (t) => {
-  const { client, db } = await start(t);
-  const c = client();
-  await c('POST', '/signup', account());
-  assert.equal((await c('DELETE', '/me')).status, 200);
-  for (const table of ['users', 'jobs', 'reports', 'sessions', 'recovery_codes']) {
-    assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0, table);
-  }
-});
-
 test('bad input is refused', async (t) => {
   const { client } = await start(t);
   const c = client();
@@ -170,26 +142,19 @@ test('role ids are unique and every official figure is complete', () => {
 test('random data: no hidden group can be isolated along any single filter', () => {
   const pick = (a) => a[Math.floor(Math.random() * a.length)].id;
   for (let round = 0; round < 150; round += 1) {
-    const list = Array.from({ length: 5 + Math.floor(Math.random() * 90) }, () => ({
+    const list = Array.from({ length: 20 + Math.floor(Math.random() * 90) }, () => ({
       sen: pick(OPTIONS.sen), edu: pick(OPTIONS.edu.slice(0, 3)), reg: Math.random() < 0.2 ? '' : pick(OPTIONS.reg.slice(0, 3)), monthly: 9000 + Math.floor(Math.random() * 30000),
     }));
     for (const d of DIMS) {
       const visible = visibleValues(list, d);
       const hidden = list.filter((r) => !visible.has(r[d])).length;
-      assert.ok(hidden === 0 || hidden >= 5 || visible.size === 0, `${d}: ${hidden} hidden`);
+      assert.ok(hidden === 0 || hidden >= 10 || visible.size === 0, `${d}: ${hidden} hidden`);
     }
     const s = combinationStats(list, {}, true);
     assert.equal(s.hist.counts.reduce((a, b) => a + b), s.n);
     assert.ok(s.hist.counts[0] >= 3 && s.hist.counts.at(-1) >= 3);
     for (const v of [s.med, s.avg, s.low, s.high, s.q1, s.q3]) assert.equal(v % 500, 0);
   }
-});
-
-test('"people like me" is the narrowest group that may be shown', () => {
-  const list = [...rows(12), ...rows(10, { sen: 's3' }), ...rows(6, { reg: 'r1' })];
-  assert.deepEqual(peerFilters(list, { sen: 's2', edu: 'e2', reg: 'r1' }), { sen: 's2', edu: 'e2', reg: 'r1' });
-  assert.deepEqual(peerFilters(list, { sen: 's2', edu: 'e2', reg: '' }), { sen: 's2', edu: 'e2', reg: '' });
-  assert.equal(peerFilters(list, { sen: 's0', edu: 'e4', reg: 'r5' }), null);
 });
 
 test('changing the password needs the current one and signs out other devices', async (t) => {
@@ -224,19 +189,6 @@ test('production cookie and security headers', async (t) => {
   assert.equal(headers.get('cache-control'), 'no-store');
 });
 
-test('salary history is kept for its owner; /roles counts only roles that may be shown', async (t) => {
-  const { client, time } = await start(t);
-  const c = client();
-  const { id } = (await c('POST', '/signup', account())).body.jobs[0];
-  time.now += 7 * DAY;
-  const { body } = await c('PUT', `/jobs/${id}`, { ...REPORT, salary: 30000 });
-  assert.deepEqual(body.jobs[0].history, [{ role: 'be', monthly: 28000, month: '2026-01' }]);
-  assert.deepEqual((await c('GET', '/roles')).body.counts, {});
-  for (let i = 0; i < 4; i += 1) await client()('POST', '/signup', account());
-  time.now += 7 * DAY;
-  assert.deepEqual((await c('GET', '/roles')).body.counts, { be: 5 });
-});
-
 test('minimum wage: switches on its day, Israel time, and converts between periods', () => {
   const [first] = MIN_WAGES;
   assert.equal(minWage(Date.parse('2026-12-22T12:00:00Z')).monthly, 6443.85);
@@ -256,15 +208,6 @@ test('salaries may have agorot, but nothing finer', async (t) => {
   assert.equal(ok.body.jobs[0].salary, 35.4);
   assert.equal(ok.body.jobs[0].monthly, 6443);
   assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, salary: 28000.123 } }))).status, 400);
-});
-
-test('women and men: medians only, from 10 on each side, never within a filter', () => {
-  const women = rows(10, { gender: 'f' }); const men = rows(10, { gender: 'm' });
-  assert.equal(genderMedians([...women, ...men.slice(1)]), null);
-  const list = [...women, ...men.map((r) => ({ ...r, monthly: r.monthly + 2000 })), ...rows(2, { gender: 'x' })];
-  assert.deepEqual(combinationStats(list, {}, true).gender, { f: 23000, m: 25000 });
-  assert.equal(combinationStats(list, { sen: 's2' }, true).gender, null);
-  assert.equal('gender' in combinationStats(list, {}, false), false);
 });
 
 test('gender is optional, checked, and returned to its owner', async (t) => {
@@ -288,4 +231,88 @@ test('a database from before the gender question still opens, with its reports',
     db.close();
   }
   rmSync(dir, { recursive: true });
+});
+
+const signUpMany = async (client, n, report = REPORT) => { const list = []; for (let i = 0; i < n; i += 1) { const c = client(); await c('POST', '/signup', account({ report })); list.push(c); } return list; };
+const fill = (db, n, over = {}) => { for (let i = 0; i < n; i += 1) {
+  const { lastInsertRowid } = db.prepare('INSERT INTO jobs (user_id) VALUES (NULL)').run();
+  const r = { ...REPORT, gender: '', salary: 28000, ...over };
+  db.prepare("INSERT INTO reports (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,'month',?,'2026-01',0)").run(lastInsertRowid, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.salary);
+} };
+
+test('figures change only in batches of 5, never by one report', async (t) => {
+  const { client, db, time } = await start(t);
+  fill(db, 30);
+  const [me, ...others] = await signUpMany(client, 4, { ...REPORT, salary: 90000 });
+  const see = async () => (await me('GET', '/stats?role=be')).body;
+  assert.equal((await see()).n, 30);
+  time.now += 8 * DAY;
+  assert.equal((await see()).n, 30, 'four new reports wait');
+  assert.equal((await me('GET', '/me')).body.jobs[0].pending, true);
+  await signUpMany(client, 1);
+  time.now += 8 * DAY;
+  const after = await see();
+  assert.equal(after.n, 35);
+  assert.equal((await me('GET', '/me')).body.jobs[0].pending, false);
+  // An update by one person changes nothing yet either, and keeps the old salary in their history.
+  const { id } = (await me('GET', '/me')).body.jobs[0];
+  const updated = (await me('PUT', `/jobs/${id}`, { ...REPORT, salary: 95000 })).body.jobs[0];
+  assert.equal(updated.pending, true);
+  assert.deepEqual(updated.history.map((h) => h.monthly), [90000]);
+  time.now += 8 * DAY;
+  assert.deepEqual(await see(), after);
+  // No moment is kept: published reports lose their date, sessions end on whole days.
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reports r JOIN published p ON p.report_id = r.id WHERE r.publish_at <> 0').get().n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sessions WHERE expires_at % 86400000 <> 0').get().n, 0);
+  assert.equal(others.length, 3);
+});
+
+test('deleting an account needs the password, unlinks at once and leaves the figures within 30 days', async (t) => {
+  const { client, db, time } = await start(t);
+  fill(db, 30);
+  const [c] = await signUpMany(client, 5);
+  time.now += 8 * DAY;
+  await c('GET', '/stats?role=be');
+  assert.equal((await c('DELETE', '/me', { password: 'wrong-pass-1' })).status, 403);
+  assert.equal((await c('DELETE', '/me', { password: 'sod-gadol-1' })).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM published WHERE job_id IS NULL').get().n, 1);
+  assert.equal((await c('GET', '/stats?role=be')).body.n, 35);
+  for (const [table, left] of [['users', 4], ['jobs', 34], ['reports', 34], ['sessions', 4], ['recovery_codes', 32]]) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, left, table);
+  time.now += 30 * DAY;
+  await c('GET', '/stats?role=be');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM published').get().n, 34);
+});
+
+test('one filter at a time', async (t) => {
+  const { client } = await start(t, { demo: true });
+  assert.equal((await client()('GET', '/stats?role=be&sen=s2')).status, 200);
+  assert.equal((await client()('GET', '/stats?role=be&sen=s2&edu=e2')).status, 400);
+});
+
+test('"people like me" is one filter that may be shown', () => {
+  const list = [...rows(12), ...rows(12, { sen: 's3', reg: 'r1' })];
+  assert.deepEqual(peerFilters(list, { sen: 's2', edu: 'e2', reg: 'r1' }), { sen: 's2', edu: '', reg: '' });
+  assert.deepEqual(peerFilters(list, { sen: 's0', edu: 'e4', reg: 'r1' }), { sen: '', edu: '', reg: 'r1' });
+  assert.equal(peerFilters(list, { sen: 's0', edu: 'e4', reg: 'r5' }), null);
+});
+
+test('women and men: medians only, from 10 on each side, never within a filter', () => {
+  const women = rows(12, { gender: 'f' }); const men = rows(12, { gender: 'm' });
+  assert.equal(genderMedians([...women, ...men.slice(3)]), null);
+  const list = [...women, ...men.map((r) => ({ ...r, monthly: r.monthly + 2000 }))];
+  assert.deepEqual(combinationStats(list, {}, true).gender, { f: 24000, m: 26000 });
+  assert.equal(combinationStats(list, { sen: 's2' }, true).gender, null);
+  assert.equal('gender' in combinationStats(list, {}, false), false);
+});
+
+test('/roles counts only roles that may be shown', async (t) => {
+  const { client, db } = await start(t);
+  fill(db, 9); fill(db, 12, all('tc'));
+  assert.deepEqual((await client()('GET', '/roles')).body.counts, { tc: 12 });
+});
+
+test('one limit per IPv6 network, however the address is written', () => {
+  assert.equal(addressKey('2001:db8::1'), addressKey('2001:db8:0:0:9::2'));
+  assert.notEqual(addressKey('2001:db8:0:1::1'), addressKey('2001:db8::1'));
+  assert.equal(addressKey('::ffff:1.2.3.4'), '::ffff:1.2.3.4');
 });

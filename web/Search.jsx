@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { DIMS, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
+import { DIMS, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
-import { DIM_LABEL, fetchStats, label, money, rounded, shortLabel, useCountUp, useWidth } from './lib.js';
+import Pile from './Pile.jsx';
+import { DIM_LABEL, api, fetchStats, label, money, rounded, useCountUp, useWidth } from './lib.js';
 import { GENDER_GAP_URL, OFFICIAL, officialGap, officialScope, officialSource } from './official.js';
-import { Alert, Sentence } from './parts.jsx';
+import { Alert, SearchSentence } from './parts.jsx';
 
 const STATS = {
   low: ['חמישית נמוכה', (n) => `ממוצע ${Math.max(3, Math.round(n / 5))} הדיווחים הנמוכים`],
@@ -12,7 +13,7 @@ const STATS = {
   high: ['חמישית גבוהה', (n) => `ממוצע ${Math.max(3, Math.round(n / 5))} הדיווחים הגבוהים`],
 };
 
-export default function Search({ filters, setFilters, chosen, jobs, member, onContribute, onCompare, say }) {
+export default function Search({ demo, filters, setFilters, chosen, jobs, member, onContribute, onCompare, say }) {
   const [open, setOpen] = useState(null);
   const [touched, setTouched] = useState(chosen);
   const [data, setData] = useState(null);
@@ -28,8 +29,7 @@ export default function Search({ filters, setFilters, chosen, jobs, member, onCo
     return () => { live = false; };
   }, [filters, attempt]);
 
-  const pick = (k, v) => { setFilters({ ...filters, [k]: v }); setOpen(null); setTouched(true); };
-  const clear = () => setFilters({ ...filters, sen: '', edu: '', reg: '' });
+  const pick = (k, v) => { setFilters(k === 'role' ? { ...filters, role: v } : { role: filters.role, sen: '', edu: '', reg: '', ...(k && { [k]: v }) }); setOpen(null); setTouched(true); };
   const s = data?.stats;
   // Text about the numbers follows the filters they were fetched for.
   const shown = data?.filters;
@@ -47,18 +47,18 @@ export default function Search({ filters, setFilters, chosen, jobs, member, onCo
     <main>
       <section className="stage">
         <div className="in">
-          <h1 className="small-title">כמה מרוויחים</h1>
-          <Sentence values={filters} open={open} setOpen={(k) => { setOpen(k); setTouched(true); }} pick={pick} />
+          <h1 className="small-title" tabIndex={-1}>כמה מרוויחים</h1>
+          <SearchSentence filters={filters} open={open} setOpen={(k) => { setOpen(k); setTouched(true); }} pick={pick} />
           {(member || touched) && <div className="toolbar">
-            {peers && <button type="button" className="ghost" aria-pressed={!!amongPeers} onClick={() => { setOpen(null); setFilters(amongPeers ? { ...filters, sen: '', edu: '', reg: '' } : { ...filters, ...peers }); }}>אנשים כמוני</button>}
-            {DIMS.some((d) => filters[d]) && <button type="button" className="ghost" onClick={clear}>איפוס סינון</button>}
+            {peers && <button type="button" className="ghost" aria-pressed={!!amongPeers} onClick={() => { setOpen(null); setFilters(amongPeers ? { ...filters, sen: '', edu: '', reg: '' } : { ...filters, ...peers }); }}>אנשים כמוני, לפי {DIM_LABEL[DIMS.find((d) => peers[d])]}</button>}
             <button type="button" className="ghost" onClick={() => onCompare(filters.role)}>השוואה לתפקיד אחר</button>
             {touched && <button type="button" className="ghost" onClick={share}>העתקת קישור</button>}
           </div>}
           {err && <div className="notice"><Alert>{err}</Alert><button type="button" className="ghost" onClick={() => setAttempt(attempt + 1)}>לנסות שוב</button></div>}
           {!s && !err && <div className="waiting" role="status" aria-label="טוען" />}
-          {!err && unlocked && <Results s={s} shown={shown} mine={mine} stat={stat} setStat={setStat} />}
-          {!err && s && !unlocked && <Closed s={s} shown={shown} pick={pick} mine={mine} member={member} onContribute={onContribute} />}
+          {!err && unlocked && <Results demo={demo} s={s} shown={shown} mine={mine} stat={stat} setStat={setStat} />}
+          {!err && s && !s.enough && member && mine && <Alone role={shown.role} mine={mine} pick={pick} />}
+          {!err && s && !unlocked && !(!s.enough && member && mine) && <Closed demo={demo} s={s} shown={shown} pick={pick} mine={mine} member={member} onContribute={onContribute} />}
         </div>
       </section>
       {!err && s && <div className="in below">
@@ -84,29 +84,50 @@ function Official({ role }) {
 }
 
 /** Nothing to show yet: either the visitor has not added a salary, or there are too few reports. */
-function Closed({ s, shown, pick, mine, member, onContribute }) {
+function Closed({ demo, s, shown, pick, mine, member, onContribute }) {
   const active = DIMS.filter((d) => shown[d]);
   const o = !s.enough && OFFICIAL[shown.role];
-  const text = s.enough ? `${s.n} דיווחים ישנים פה`
+  const text = s.enough ? `${s.n} דיווחים${demo ? ' מומצאים' : ''} מחכים כאן`
     : 'עוד אין מספיק דיווחים';
   return (
     <>
       <div className="read">
         <div><p className="who big">{text}</p>
-          <p className="note">{s.enough ? 'מוסיפים את השכר שלך, והם מתעוררים.' : `מציגים רק כשיש לפחות ${MIN_REPORTS} דיווחים תואמים, ואי אפשר להסיק מהם על קבוצה קטנה יותר.${o ? ` בינתיים, ה${o.med ? 'חציון' : 'ממוצע'} הרשמי מ-${o.year}.` : ''}`}{mine?.pending && ' הדיווח שלך נשמר ויתפרסם בתוך שבוע.'}</p></div>
-        <div className="figure" dir="ltr"><span>₪</span>{o ? (o.med ?? o.avg).toLocaleString('he-IL') : '??,???'}</div>
+          <p className="note">{s.enough ? 'מוסיפים את השכר שלך, והם נפתחים.' : `מציגים רק כשיש לפחות ${MIN_REPORTS} דיווחים תואמים, ואי אפשר להסיק מהם על קבוצה קטנה יותר.${o ? ` בינתיים, ה${o.med ? 'חציון' : 'ממוצע'} הרשמי מ-${o.year}.` : ''}`}{mine?.pending && ' הדיווח שלך נשמר וייכנס לנתונים יחד עם עוד דיווחים.'}</p></div>
+        <div className="figure" dir="ltr"><i>₪</i>{o ? (o.med ?? o.avg).toLocaleString('he-IL') : '??,???'}</div>
       </div>
-      <Sleepers n={s.enough ? s.n : 3} />
+      <Heap n={s.enough ? s.n : 3} asleep />
       <div className="under">
-        {!s.enough && active.length > 0 ? <div className="toolbar"><span className="note">להרחיב:</span>{active.map((d) => <button type="button" key={d} className="ghost" onClick={() => pick(d, '')}>בלי “{shortLabel(d, shown[d])}”</button>)}</div> : <p>{member ? '' : 'בלי שם, מייל או טלפון. כ-2 דקות.'}</p>}
-        {!member && <button type="button" className="btn accent" onClick={() => onContribute()}>להוסיף את השכר שלי</button>}
+        {!s.enough && active.length > 0 ? <div className="toolbar">{active.map((d) => <button type="button" key={d} className="ghost" onClick={() => pick(d, '')}>אצל כולם</button>)}</div> : <p>{member ? '' : 'בלי שם, מייל או טלפון. כ-2 דקות.'}</p>}
+        {!member && <button type="button" className="btn accent" onClick={() => onContribute({ role: shown.role })}>להוסיף את השכר שלי</button>}
       </div>
     </>
   );
 }
 
-/** Sleeping balls in a heap. Only their number is real: the order says nothing about salaries. */
-function Sleepers({ n }) {
+/** The first to report a role: their salary against the official figure, and what did open. */
+function Alone({ role, mine, pick }) {
+  const [counts, setCounts] = useState({});
+  useEffect(() => { api('GET', '/roles').then((r) => setCounts(r.counts), () => {}); }, []);
+  const o = OFFICIAL[role];
+  const real = o && (o.med ?? o.avg);
+  const gap = o && mine.monthly - real;
+  const opened = Object.keys(counts).slice(0, 8);
+  return (
+    <>
+      <div className="read">
+        <div><p className="who big">{!o ? 'הדיווח הראשון שלך נשמר' : gap === 0 ? 'בדיוק הנתון הרשמי' : <>{gap > 0 ? 'גבוה' : 'נמוך'} ב-<span className="hot" dir="ltr">{money(Math.abs(gap))}</span> מה{o.med ? 'חציון' : 'ממוצע'} הרשמי</>}</p>
+          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. `}כשיצטברו {MIN_REPORTS} דיווחים בתפקיד הזה, הם ייפתחו כאן.</p></div>
+        <div className="figure" dir="ltr"><i>₪</i>{mine.monthly.toLocaleString('he-IL')}</div>
+      </div>
+      {o?.src === 'cbs' && <Pile classOf={(j) => (j.id === (role === 'fe' ? 'be' : role) ? '' : 'dim')} hero={{ value: mine.monthly, mood: 'glad' }} />}
+      {opened.length > 0 && <div className="toolbar"><span className="note">כבר פתוחים:</span>{opened.map((id) => <button type="button" key={id} className="ghost" onClick={() => pick('role', id)}>{label('role', id)}</button>)}</div>}
+    </>
+  );
+}
+
+/** Balls in a heap. Only their number is real: the order says nothing about salaries. */
+function Heap({ n, asleep }) {
   const [ref, width] = useWidth();
   const r = width < 640 ? 10 : 15;
   const row = Math.max(1, Math.floor(width / (r * 2 + 2)));
@@ -119,34 +140,31 @@ function Sleepers({ n }) {
     for (let i = 0; i < here; i += 1) balls.push([width / 2 + (i - (here - 1) / 2) * (r * 2 + 1), r + level * r * 1.75]);
     left -= here; level += 1;
   }
-  return <div className="sleepers" ref={ref} aria-hidden="true" style={{ '--r': `${r}px`, height: r * 2 + Math.max(0, level - 1) * r * 1.75 + 6 }}>{balls.map(([x, y], i) => <i key={i} className="ball asleep" style={{ left: x, bottom: y - r, '--blink': `${(i * 0.37) % 3}s` }} />)}</div>;
+  return <div className={`sleepers ${asleep ? 'breathing' : ''}`} ref={ref} aria-hidden="true" style={{ '--r': `${r}px`, height: r * 2 + Math.max(0, level - 1) * r * 1.75 + 6 }}>{balls.map(([x, y], i) => <i key={i} className={`ball ${asleep ? 'asleep' : ''}`} style={{ left: x, bottom: y - r }} />)}</div>;
 }
 
-function Results({ s, shown, mine, stat, setStat }) {
+function Results({ demo, s, shown, mine, stat, setStat }) {
   const o = OFFICIAL[shown.role];
+  const detailed = s.n >= MIN_DETAIL;
   const official = stat === 'off' && o;
-  const key = STATS[stat] ? stat : 'med';
+  const key = detailed && STATS[stat] ? stat : 'med';
   const target = official ? o.med ?? o.avg : s[key];
   const value = useCountUp(target);
   const officialName = o && (o.med ? 'חציון רשמי' : 'ממוצע רשמי');
   const name = official ? officialName : STATS[key][0];
   const note = official ? `${o.title}, ${o.year}. ${officialScope(o)}.` : `${STATS[key][1](s.n)}.`;
-  const marks = [{ value: target, label: name, text: rounded(target) }];
-  if (mine) marks.push({ value: mine.monthly, label: 'השכר שלי', text: rounded(mine.monthly), you: true });
+  const choices = [...Object.entries(STATS).filter(([k]) => detailed || k === 'med').map(([k, [l]]) => [k, l]), ...(o ? [['off', officialName]] : [])];
   return (
     <>
       <div className="read">
         <div>
-          <p className="who">כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></p>
-          <p className="note">{note} {s.n} דיווחים.{mine && <strong> השכר שלך {standing(s, mine.monthly)}.</strong>}</p>
-          <div className="stats">
-            {Object.entries(STATS).map(([k, [l]]) => <button type="button" key={k} aria-pressed={!official && key === k} onClick={() => setStat(k)}>{l}</button>)}
-            {o && <button type="button" aria-pressed={!!official} onClick={() => setStat('off')}>{officialName}</button>}
-          </div>
+          <p className="who">{detailed ? <>כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></> : `${s.n} דיווחים. עד ${MIN_DETAIL} מציגים רק חציון, כדי שאף אחד לא ייחשף.`}</p>
+          <p className="note">{note}{!official && detailed && ` ${s.n} דיווחים${demo ? ' מומצאים' : ''}, לא מתוקנים להיקף משרה.`}{mine && detailed && <strong> השכר שלך {standing(s, mine.monthly)}.</strong>}</p>
+          <div className="stats" role="group" aria-label="מה מציגים">{choices.map(([k, l]) => <button type="button" key={k} aria-pressed={k === (official ? 'off' : key)} onClick={() => setStat(k)}>{l}</button>)}</div>
         </div>
-        <div className="figure" dir="ltr"><span>₪</span>{rounded(value).slice(1)}</div>
+        <div className="figure" dir="ltr"><i>₪</i>{(official ? money(value) : rounded(value)).slice(1)}</div>
       </div>
-      <Chart hist={s.hist} q1={s.q1} q3={s.q3} marks={marks} />
+      {detailed ? <Chart hist={s.hist} q1={s.q1} q3={s.q3} stat={{ value: target, label: name }} you={mine?.monthly} /> : <Heap n={s.n} />}
     </>
   );
 }

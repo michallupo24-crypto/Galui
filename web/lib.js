@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { OPTIONS, WORDS } from '../shared/catalog.js';
 
 export const DIM_LABEL = { role: 'תפקיד', sen: 'ותק', edu: 'השכלה', reg: 'אזור' };
@@ -48,7 +48,11 @@ export const filterQuery = (f) => `?${new URLSearchParams(Object.keys(OPTIONS).f
 export function filtersFromUrl() {
   const q = new URLSearchParams(window.location.search);
   const valid = (d) => (OPTIONS[d].some((o) => o.id === q.get(d)) ? q.get(d) : '');
-  return valid('role') ? { role: valid('role'), sen: valid('sen'), edu: valid('edu'), reg: valid('reg') } : null;
+  if (!valid('role')) return null;
+  const filters = { role: valid('role'), sen: '', edu: '', reg: '' };
+  const one = ['sen', 'edu', 'reg'].find(valid); // the server allows one at a time
+  if (one) filters[one] = valid(one);
+  return filters;
 }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -83,4 +87,41 @@ export function useWidth() {
     return () => ro.disconnect();
   }, []);
   return [ref, width];
+}
+
+const ALSO = {
+  be: 'מתכנת מתכנתת תוכנה שרת', fe: 'מתכנת מתכנתת תוכנה ווב', do: 'דבאופס ענן', qa: 'בדיקות', da: 'דאטה', pm: 'פרודקט', pd: 'ux ui', ns: 'סיעוד', gp: 'דוקטור', ms: 'דוקטור', re: 'דוקטור סטאז', tc: 'הוראה חינוך',
+  cs: 'מוקד טלפוני', ss: 'קופאי קופאית חנות מכירות', cl: 'מנקה', ck: 'שף מסעדה', hr: 'גיוס hr', td: 'משאיות', bd: 'אוטובוסים', el: 'חשמל', ep: 'חשמל', ta: 'סייעת גן', oc: 'אדמיניסטרציה', bk: 'הנהלת חשבונות', gr: 'גינון', am: 'מוסך', fw: 'מפעל', sa: 'איש מכירות', ps: 'טיפול',
+};
+/** Finds "רופאה" in "רופא/ה" and "מתכנת" among the developers. */
+export function matchesRole(role, query, more = '') {
+  const both = role.l.replace(/([\u05d0-\u05ea"]+)\/([\u05d0-\u05ea]+)/g, '$1 $1$2');
+  const text = `${role.l} ${both} ${ALSO[role.id] ?? ''} ${more}`.toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every((w) => text.includes(w));
+}
+
+/** Digits grouped by thousands while typing; the caret stays where the person left it. */
+export function MoneyInput({ value, onChange, label, max = 7, whole = false, grow = false }) {
+  const ref = useRef(null);
+  const caret = useRef(null);
+  const [int, cents] = String(value).split('.');
+  const shown = int ? Number(int).toLocaleString('he-IL') + (cents === undefined ? '' : `.${cents}`) : '';
+  useLayoutEffect(() => {
+    if (caret.current === null) return;
+    let left = caret.current; let i = 0;
+    while (i < shown.length && left > 0) { if (shown[i] !== ',') left -= 1; i += 1; }
+    ref.current.setSelectionRange(i, i);
+    caret.current = null;
+  });
+  const type = (e) => {
+    let text = e.target.value;
+    let pos = e.target.selectionStart ?? text.length;
+    // Backspace on a comma takes the digit before it.
+    if (e.nativeEvent.inputType === 'deleteContentBackward' && text.replace(/,/g, '') === shown.replace(/,/g, '') && pos > 0) { text = text.slice(0, pos - 1) + text.slice(pos); pos -= 1; }
+    const clean = (s) => { const [a, ...b] = s.replace(whole ? /\D/g : /[^\d.]/g, '').split('.'); return a.slice(0, max) + (b.length ? `.${b.join('').slice(0, 2)}` : ''); };
+    caret.current = clean(text.slice(0, pos)).length;
+    onChange(clean(text));
+    if (clean(text) === String(value)) ref.current.setSelectionRange(pos, pos);
+  };
+  return createElement('input', { ref, inputMode: whole ? 'numeric' : 'decimal', autoComplete: 'off', placeholder: '0', 'aria-label': label, value: shown, onChange: type, style: grow ? { width: `${Math.max(1, shown.length) * 0.6 + 0.2}em` } : undefined });
 }

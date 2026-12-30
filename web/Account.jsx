@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { generateCodes, passwordScore, randomHandle } from '../shared/catalog.js';
 import { api, hebrewWord, label, monthName, money } from './lib.js';
-import { Alert, Avatar, Codes, PasswordInput, describe } from './parts.jsx';
+import { Alert, Avatar, Codes, Page, PasswordInput, describe } from './parts.jsx';
 
-const SCORE = ['לפחות 8 תווים. כדאי לשלב מספרים וסימנים.', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
+const SCORE = ['לפחות 8 תווים, כולל מספר או סימן.', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
 
 function Strength({ password }) {
   const score = passwordScore(password);
@@ -15,12 +15,13 @@ function Strength({ password }) {
   );
 }
 
-export function CreateAccount({ onCreate, onBack }) {
-  const [handle, setHandle] = useState(randomHandle);
+export function CreateAccount({ account, setAccount, onCreate, onBack }) {
+  // Kept by the app, so that going back and forth does not replace names and codes already written down.
+  const { handle, codes } = account;
+  const setHandle = (h) => setAccount((a) => ({ ...a, handle: h }));
   const [turns, setTurns] = useState(0);
   const [rolling, setRolling] = useState(false);
   const [password, setPassword] = useState('');
-  const [codes] = useState(generateCodes);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ export function CreateAccount({ onCreate, onBack }) {
   const submit = async (e) => {
     e.preventDefault();
     if (rolling) return;
-    if (passwordScore(password) < 2) { setErr('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.'); return; }
+    if (passwordScore(password) < 2) { document.getElementById('pass').focus(); setErr('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.'); return; }
     if (!saved) { setErr('צריך לאשר ששמרת את שם המשתמש ואת קודי השחזור.'); return; }
     setBusy(true); setErr('');
     try { await onCreate({ handle, password, codes }); } catch (x) {
@@ -50,8 +51,7 @@ export function CreateAccount({ onCreate, onBack }) {
   };
   const parts = handle.split('.');
   return (
-    <main className="page narrow">
-      <header className="head"><h1>עוד רגע. חשבון בלי שם.</h1><p className="body">שם המשתמש נוצר אקראית ואין מאחוריו שום פרט עליך. הוא שומר את הדיווח, כדי שאפשר יהיה לעדכן אותו בהמשך.</p></header>
+    <Page title="כמעט סיימנו" lead="יוצרים חשבון אנונימי, כדי שאפשר יהיה לחזור ולעדכן. השם נוצר אקראית ואין מאחוריו שום פרט עליך." narrow below={
       <form className="stack" onSubmit={submit}>
         <section className="card handle-card">
           <Avatar handle={handle} size="large" turns={turns} />
@@ -72,9 +72,8 @@ export function CreateAccount({ onCreate, onBack }) {
           <label className="check"><input type="checkbox" checked={saved} onChange={(e) => { setSaved(e.target.checked); setErr(''); }} /><span>שמרתי את שם המשתמש ואת הקודים במקום בטוח</span></label>
         </section>
         <Alert>{err}</Alert>
-        <div className="row between"><button type="button" className="link" onClick={onBack}>חזרה</button><button type="submit" className="btn primary" disabled={busy}>{busy ? 'רגע…' : 'לראות כמה מרוויחים'}</button></div>
-      </form>
-    </main>
+        <div className="row between"><button type="button" className="link" onClick={onBack}>חזרה</button><button type="submit" className="btn accent" disabled={busy}>{busy ? 'רגע…' : 'לראות כמה מרוויחים'}</button></div>
+      </form>} />
   );
 }
 
@@ -90,8 +89,7 @@ export function Login({ onDone, onContribute }) {
     try { onDone(await api('POST', recover ? '/recover' : '/login', f)); } catch (x) { setErr(x.message); setBusy(false); }
   };
   return (
-    <main className="page narrow">
-      <header className="head"><h1>{recover ? 'שחזור עם קוד' : 'כניסה'}</h1><p className="body">{recover ? 'הקוד יימחק אחרי השימוש, והחשבון יתנתק מכל המכשירים האחרים.' : 'שם המשתמש הוא שתי מילים ומספר, למשל sulam.tapuz.421'}</p></header>
+    <Page title={recover ? 'שחזור עם קוד' : 'כניסה'} lead={recover ? 'הקוד יימחק אחרי השימוש, והחשבון יתנתק מכל המכשירים האחרים.' : 'שם המשתמש הוא שתי מילים ומספר, למשל sulam.tapuz.421'} narrow below={
       <form className="stack" onSubmit={submit}>
         <section className="card tight">
           <label className="h3" htmlFor="handle">שם משתמש</label>
@@ -104,11 +102,10 @@ export function Login({ onDone, onContribute }) {
         <Alert>{err}</Alert>
         <div className="row between">
           <button type="button" className="link" onClick={() => { setRecover(!recover); setErr(''); }}>{recover ? 'חזרה לכניסה' : 'שכחתי את הסיסמה'}</button>
-          <button type="submit" className="btn primary" disabled={busy}>{recover ? 'החלפת סיסמה' : 'כניסה'}</button>
+          <button type="submit" className="btn accent" disabled={busy}>{recover ? 'החלפת סיסמה' : 'כניסה'}</button>
         </div>
         <p className="small muted">אין לך חשבון? <button type="button" className="link" onClick={() => onContribute()}>מתחילים בהוספת שכר</button></p>
-      </form>
-    </main>
+      </form>} />
   );
 }
 
@@ -170,7 +167,7 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onLogo
           <section className="card job" key={j.id}>
             <div className="row between"><h3 className="h3">{label('role', j.role)}</h3><span className="tag" dir="ltr">{money(j.monthly)}</span></div>
             <span className="small muted">{describe(j)}</span>
-            <strong className="small">{j.pending ? 'ממתין לפרסום · יעלה בתוך שבוע' : `פורסם · ${monthName(j.month)}`}</strong>
+            <strong className="small">{j.pending ? 'ממתין. ייכלל בחישוב יחד עם עוד דיווחים' : `פורסם · ${monthName(j.month)}`}</strong>
             <History job={j} />
             <button type="button" className="btn soft start" onClick={() => onUpdate(j)}>עדכון שכר</button>
           </section>
@@ -185,8 +182,11 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onLogo
           <button type="button" className="link" onClick={() => attempt(onLogout)}>התנתקות</button>
           <button type="button" className="link" onClick={() => attempt(onLogoutAll)}>התנתקות מכל המכשירים</button>
           {!confirm ? <button type="button" className="link danger" onClick={() => setConfirm(true)}>מחיקת החשבון והדיווחים</button> : (
-            <div className="card tight"><p className="body">למחוק את החשבון ואת כל הדיווחים שלו? אי אפשר לבטל.</p>
-              <div className="wrap"><button type="button" className="btn danger" onClick={() => attempt(async () => { await api('DELETE', '/me'); onDeleted(); })}>למחוק לצמיתות</button><button type="button" className="btn soft" onClick={() => setConfirm(false)}>ביטול</button></div></div>
+            <form className="card tight" onSubmit={(e) => { e.preventDefault(); attempt(async () => { await api('DELETE', '/me', { password: confirm }); onDeleted(); }); }}>
+              <label className="h3" htmlFor="sure">למחוק את החשבון ואת כל הדיווחים שלו?</label><p className="small muted">אי אפשר לבטל. כדי לאשר, מקלידים את הסיסמה.</p>
+              <PasswordInput id="sure" value={confirm === true ? '' : confirm} autoComplete="current-password" onChange={(v) => setConfirm(v || true)} />
+              <div className="wrap"><button type="submit" className="btn danger" disabled={confirm === true}>למחוק לצמיתות</button><button type="button" className="btn soft" onClick={() => setConfirm(false)}>ביטול</button></div>
+            </form>
           )}
         </div>
       </div>

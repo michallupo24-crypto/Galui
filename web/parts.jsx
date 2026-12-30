@@ -1,75 +1,119 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DIMS, OPTIONS, ROLE_GROUPS } from '../shared/catalog.js';
-import { ALL_LABEL, DIM_LABEL, label, shortLabel } from './lib.js';
+import { DIM_LABEL, label, matchesRole, shortLabel } from './lib.js';
 
-// Body and features: only the logo's own colours.
-const FACES = [['#EE6136', '#17161B'], ['#17161B', '#EE6136'], ['#F7C3AE', '#17161B'], ['#DDD3C0', '#17161B']];
-const BUBBLE = 'M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22v13L36 53H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z';
-const PLAIN = 'M22 0h28a22 22 0 0 1 22 22v9a22 22 0 0 1-22 22H22A22 22 0 0 1 0 31v-9A22 22 0 0 1 22 0Z';
-const MOUTHS = { happy: 'M26 34h20a10 9 0 0 1-20 0Z', think: 'M28 36h16v5H28Z', wow: 'M36 32a5.5 6 0 1 1 0 12 5.5 6 0 0 1 0-12Z' };
-
-/** A face. `look` (-1 to 1) turns the eyes. Only one that speaks gets the logo's speech bubble. */
-export function Face({ speaks = false, colors = FACES[0], mood = 'happy', look = 0, className = '', style }) {
+const COLORS = [['#ee6136', '#17161b'], ['#fffefb', '#17161b'], ['#f7c3ae', '#17161b'], ['#8f8579', '#17161b']];
+/** The ball that belongs to a handle. */
+export function Avatar({ handle, size = '', turns = 0 }) {
+  let h = 0;
+  for (const c of handle.replace(/[.\d]/g, '')) h = (h * 31 + c.charCodeAt(0)) | 0;
+  const [body, eyes] = COLORS[Math.abs(h) % COLORS.length];
   return (
-    <svg className={`face ${className}`} viewBox={speaks ? '0 0 72 66' : '0 0 72 53'} aria-hidden="true" style={style}>
-      <path fill={colors[0]} d={speaks ? BUBBLE : PLAIN} />
-      <g fill={colors[1]}><g className="eyes" style={{ transform: `translateX(${look * 7}px)` }}><circle cx="26" cy="22" r="4.8" /><circle cx="46" cy="22" r="4.8" /></g><path d={MOUTHS[mood]} /></g>
+    <svg className={`avatar ${size}`} viewBox="0 0 60 60" aria-hidden="true" style={{ transform: `rotate(${turns * 360}deg)` }}>
+      <circle cx="30" cy="30" r="30" fill={body} /><g fill={eyes}><circle cx="20.5" cy="28" r="5.6" /><circle cx="39.5" cy="28" r="5.6" /></g>
     </svg>
   );
 }
 
-/** The face that belongs to a handle. */
-export function Avatar({ handle, size = '', turns = 0 }) {
-  let h = 0;
-  for (const c of handle.replace(/[.\d]/g, '')) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return <Face className={`avatar ${size}`} colors={FACES[Math.abs(h) % FACES.length]} style={{ transform: `rotate(${turns * 360}deg)` }} />;
-}
+/** Every page: a black stage with its title and, below, paper. */
+export const Page = ({ title, lead, children, below, narrow }) => (
+  <main>
+    <section className="stage"><div className="in">{title && <h1 tabIndex={-1}>{title}</h1>}{lead && <p className="who lead">{lead}</p>}{children}</div>{below && <span className="sitter ball" aria-hidden="true" />}</section>
+    {below && <div className={`in below ${narrow ? 'narrow' : ''}`}>{below}</div>}
+  </main>
+);
 
 const EMPTY = { role: 'איזה תפקיד?', sen: 'כמה ותק?', edu: 'איזו השכלה?', reg: 'איפה? לא חובה' };
-// The words before each blank. A region joins its "in": במרכז, בדרום.
-const WORDS = {
-  search: { role: 'בתפקיד', sen: 'עם', edu: 'ועם', reg: '' },
-  report: { role: 'אני עובד/ת בתור', sen: 'עם', edu: 'ועם', reg: '' },
-};
+const REPORT_WORDS = { role: 'אני עובד/ת בתור', sen: 'עם', edu: 'ועם', reg: '' };
+const inRegion = (id) => `ב${label('reg', id)}`;
+const phrase = { sen: (id) => `עם ${shortLabel('sen', id)} ותק`, edu: (id) => `עם ${label('edu', id)}`, reg: inRegion };
 
-/** A sentence with blanks to fill, and the options of the open blank under it. Shared by search and reporting. */
-export function Sentence({ values, open, setOpen, pick, reporting = false }) {
-  const words = WORDS[reporting ? 'report' : 'search'];
-  const text = (k) => {
-    if (values[k] === '-') return 'בלי לציין אזור';
-    if (values[k]) return k === 'reg' ? `ב${label(k, values[k])}` : k === 'sen' ? `${shortLabel(k, values[k])} ותק` : label(k, values[k]);
-    return reporting ? EMPTY[k] : k === 'reg' ? 'בכל הארץ' : ALL_LABEL[k];
-  };
+/** Keyboard focus follows the trays: into the one that opens, back to its blank when it closes. Escape closes. */
+function useTray(open, setOpen) {
+  const ref = useRef(null);
+  const was = useRef(open);
+  useEffect(() => {
+    if (open === was.current) return;
+    const closed = was.current;
+    was.current = open;
+    const tray = ref.current?.querySelector('.tray');
+    if (open && tray) {
+      if (!tray.contains(document.activeElement)) tray.focus({ preventScroll: true });
+      tray.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (closed) ref.current?.querySelector(`[data-blank="${closed}"]`)?.focus({ preventScroll: true });
+  }, [open]);
+  return { ref, onKeyDown: (e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(null); } } };
+}
+
+const Blank = ({ id, name, text, set, open, onClick }) => <button type="button" data-blank={id} className={`blank ${set ? 'set' : ''}`} aria-expanded={open} aria-label={`${name}: ${text}`} onClick={onClick}>{text}</button>;
+
+/** "כמה מרוויחים בתפקיד X, אצל Y": a role and at most one way to narrow it down. */
+export function SearchSentence({ filters, open, setOpen, pick }) {
+  const dim = DIMS.find((d) => filters[d]);
+  const toggle = (k) => () => setOpen(open === k ? null : k);
+  const tray = useTray(open, setOpen);
   return (
-    <>
-      <div className="sentence">
-        {['role', ...DIMS].map((k) => (
-          <span key={k}>{' '}{words[k] && `${words[k]} `}<button type="button" className={`blank ${values[k] ? 'set' : ''}`} aria-expanded={open === k} aria-label={`${DIM_LABEL[k]}: ${text(k)}`} onClick={() => setOpen(open === k ? null : k)}>{text(k)}</button>{' '}</span>
-        ))}
-      </div>
-      {open && <Tray key={open} dim={open} value={values[open]} reporting={reporting} close={() => setOpen(null)} pick={(id) => pick(open, id)} />}
-    </>
+    <div {...tray}>
+      <div className="sentence">בתפקיד <Blank id="role" name="תפקיד" text={label('role', filters.role)} set open={open === 'role'} onClick={toggle('role')} /> <Blank id="who" name="אצל מי" text={dim ? phrase[dim](filters[dim]) : 'אצל כולם'} set={!!dim} open={open === 'who'} onClick={toggle('who')} /></div>
+      {open === 'role' && <RoleTray value={filters.role} close={() => setOpen(null)} pick={(id) => pick('role', id)} />}
+      {open === 'who' && (
+        <section className="tray" tabIndex={-1} aria-label="אצל מי">
+          <div className="row between"><Chip on={!dim} onClick={() => pick(null)}>אצל כולם</Chip><Close onClick={() => setOpen(null)} /></div>
+          <div className="role-groups">{DIMS.map((d) => <div key={d}><h3>{DIM_LABEL[d]}</h3><div className="wrap">{OPTIONS[d].map((o) => <Chip key={o.id} on={filters[d] === o.id} onClick={() => pick(d, o.id)}>{o.l}</Chip>)}</div></div>)}</div>
+        </section>
+      )}
+    </div>
   );
 }
 
-export function Tray({ dim, value, reporting, close, pick, exclude = [] }) {
-  const [q, setQ] = useState('');
-  const found = (o) => !exclude.includes(o.id) && o.l.toLowerCase().includes(q.trim().toLowerCase());
-  const chip = (o) => <button type="button" key={o.id} className="chip" aria-pressed={value === o.id} onClick={() => pick(o.id)}>{o.l}</button>;
-  const groups = ROLE_GROUPS.map((x) => ({ ...x, roles: x.roles.filter(found) })).filter((x) => x.roles.length);
-  const options = [
-    ...(!reporting ? [{ id: '', l: ALL_LABEL[dim] }] : []),
-    ...OPTIONS[dim],
-    ...(reporting && dim === 'reg' ? [{ id: '-', l: 'לא רוצה לציין' }] : []),
-  ];
+/** The same sentence in the first person, with everything a report needs. */
+export function ReportSentence({ values, open, setOpen, pick }) {
+  const text = (k) => {
+    if (values[k] === '-') return 'בלי לציין אזור';
+    if (!values[k]) return EMPTY[k];
+    return k === 'reg' ? inRegion(values[k]) : k === 'sen' ? `${shortLabel(k, values[k])} ותק` : label(k, values[k]);
+  };
+  const tray = useTray(open, setOpen);
   return (
-    <section className="tray" aria-label={`בוחרים ${DIM_LABEL[dim]}`}>
-      <div className="row between"><h2 className="tray-title">בוחרים {DIM_LABEL[dim]}</h2><button type="button" className="round" aria-label="סגירה" onClick={close}>✕</button></div>
-      {dim === 'role' && <input className="tray-search" type="search" value={q} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim() && groups.length) { e.preventDefault(); pick(groups[0].roles[0].id); } }} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד" />}
-      {dim !== 'role' ? <div className="wrap">{options.map(chip)}</div> : (
+    <div {...tray}>
+      <div className="sentence">
+        {['role', ...DIMS].map((k) => <span key={k}>{REPORT_WORDS[k]} <Blank id={k} name={DIM_LABEL[k]} text={text(k)} set={!!values[k]} open={open === k} onClick={() => setOpen(open === k ? null : k)} /> </span>)}
+      </div>
+      {open === 'role' && <RoleTray value={values.role} close={() => setOpen(null)} pick={(id) => pick('role', id)} />}
+      {open && open !== 'role' && (
+        <section className="tray" tabIndex={-1} key={open} aria-label={DIM_LABEL[open]}>
+          <div className="row between"><h2 className="tray-title">{DIM_LABEL[open]}</h2><Close onClick={() => setOpen(null)} /></div>
+          <div className="wrap">{OPTIONS[open].map((o) => <Chip key={o.id} on={values[open] === o.id} onClick={() => pick(open, o.id)}>{o.l}</Chip>)}{open === 'reg' && <Chip on={values.reg === '-'} onClick={() => pick('reg', '-')}>לא רוצה לציין</Chip>}</div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+const Chip = ({ on, onClick, children }) => <button type="button" className="chip" aria-pressed={on} onClick={onClick}>{children}</button>;
+const Close = ({ onClick }) => <button type="button" className="round" aria-label="סגירה" onClick={onClick}>✕</button>;
+
+const COMMON = ['be', 'ns', 'tc', 'ss', 'oc', 'el', 'td', 'ac', 'mk', 'cl'];
+export function RoleTray({ value, close, pick, exclude = [] }) {
+  const [q, setQ] = useState('');
+  const [all, setAll] = useState(false);
+  const words = q.trim();
+  const allowed = (o) => !exclude.includes(o.id);
+  const groups = ROLE_GROUPS.map((x) => ({ ...x, roles: x.roles.filter((o) => allowed(o) && matchesRole(o, words)) })).filter((x) => x.roles.length);
+  const chip = (o) => <Chip key={o.id} on={value === o.id} onClick={() => pick(o.id)}>{o.l}</Chip>;
+  return (
+    <section className="tray" tabIndex={-1} aria-label="תפקיד">
+      <div className="row nowrap">
+        <input className="tray-search" type="search" value={q} autoFocus={window.matchMedia('(pointer: fine)').matches} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד"
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (words && groups.length) pick(groups[0].roles[0].id); } }} />
+        <Close onClick={close} />
+      </div>
+      {!words && !all ? (
+        <div className="wrap">{COMMON.map((id) => OPTIONS.role.find((o) => o.id === id)).filter(allowed).map(chip)}<button type="button" className="chip more" onClick={() => setAll(true)}>כל {OPTIONS.role.length} התפקידים</button></div>
+      ) : (
         <div className="role-groups">
           {groups.map((x) => <div key={x.g}><h3>{x.g}</h3><div className="wrap">{x.roles.map(chip)}</div></div>)}
-          {!groups.length && <span className="muted">לא מצאנו תפקיד כזה. אפשר לנסות מילה אחרת, או לבחור את התפקיד הקרוב ביותר.</span>}
+          {!groups.length && <span className="muted">אין תפקיד כזה ברשימה. אפשר לנסות מילה אחרת, או לבחור את הקרוב ביותר.</span>}
         </div>
       )}
     </section>

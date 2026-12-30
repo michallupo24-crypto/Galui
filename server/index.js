@@ -15,6 +15,7 @@ const app = createApp({
   trustProxy: Number(env.TRUST_PROXY || 0),
   distDir: fileURLToPath(new URL('../dist', import.meta.url)),
 });
+if (env.NODE_ENV === 'production' && !env.TRUST_PROXY) console.warn('TRUST_PROXY is not set: behind a proxy, all visitors would share one rate limit.');
 const port = Number(env.PORT || 3000);
 const server = app.listen(port, (err) => {
   if (err) throw err;

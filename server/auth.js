@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
+const DAY_MS = 24 * 3600 * 1000;
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 // The __Host- prefix makes browsers refuse the cookie from sibling domains or plain HTTP.
 export const cookieName = (secure) => (secure ? '__Host-galui' : 'galui_session');
@@ -23,7 +24,7 @@ const sha = (token) => createHash('sha256').update(token).digest();
 export function createSession(db, userId, now) {
   const token = randomBytes(32).toString('base64url');
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
-  db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(sha(token), userId, now + SESSION_MS);
+  db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(sha(token), userId, Math.ceil((now + SESSION_MS) / DAY_MS) * DAY_MS); // whole days: the exact minute of a visit is not kept
   return token;
 }
 export function sessionToken(req, name) {
@@ -45,12 +46,20 @@ export const cookieOptions = (secure) => ({ httpOnly: true, sameSite: 'lax', sec
 export function limiter(max, windowMs) {
   const hits = new Map();
   const take = (key, now) => {
-    if (hits.size > 10000) for (const [k, h] of hits) if (h.until <= now) hits.delete(k);
     let h = hits.get(key);
     if (!h || h.until <= now) hits.set(key, h = { n: 0, until: now + windowMs });
     h.n += 1;
     return h.n <= max;
   };
   take.forget = (key) => hits.delete(key);
+  take.sweep = (now) => { for (const [k, h] of hits) if (h.until <= now) hits.delete(k); };
   return take;
+}
+
+/** One key per visitor: an IPv4 address, or the /64 network of an IPv6 one. */
+export function addressKey(ip = '') {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [head, tail] = ip.split('::').map((s) => (s ? s.split(':') : []));
+  const full = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return full.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(':');
 }

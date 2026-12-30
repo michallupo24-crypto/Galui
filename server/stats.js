@@ -1,4 +1,5 @@
-import { DIMS, MIN_PER_GENDER, MIN_REPORTS, OPTIONS } from '../shared/catalog.js';
+import { DIMS, MIN_BATCH, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS, OPTIONS } from '../shared/catalog.js';
+import { transaction } from './db.js';
 
 const round500 = (n) => Math.round(n / 500) * 500;
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -8,13 +9,37 @@ const quantile = (sorted, p) => {
   return sorted[i] + (x - i) * ((sorted[i + 1] ?? sorted[i]) - sorted[i]);
 };
 
-/** The latest published report of every job for one role. */
+const DAY = 24 * 3600 * 1000;
+
+/** The rows behind one role's public figures, refreshed when a whole batch of jobs has changed. */
 export function publishedRows(db, role, { now, demo }) {
-  return db.prepare(`
-    SELECT r.sen, r.edu, r.reg, r.gender, r.monthly FROM reports r JOIN jobs j ON j.id = r.job_id
+  const current = db.prepare(`
+    SELECT r.id AS report_id, r.job_id, r.sen, r.edu, r.reg, r.gender, r.monthly FROM reports r JOIN jobs j ON j.id = r.job_id
     WHERE r.role = ? AND (j.demo = 0 OR ?)
       AND r.id = (SELECT MAX(id) FROM reports WHERE job_id = r.job_id AND publish_at <= ?)`)
     .all(role, demo ? 1 : 0, now);
+  const read = () => db.prepare('SELECT * FROM published WHERE role = ?').all(role);
+  const shown = read();
+  const before = new Set(shown.map((r) => r.report_id));
+  const after = new Set(current.map((r) => r.report_id));
+  const changed = new Set(current.filter((r) => !before.has(r.report_id)).map((r) => r.job_id));
+  let orphans = 0;
+  for (const r of shown) {
+    if (r.job_id === null) orphans += 1;
+    else if (!after.has(r.report_id)) changed.add(r.job_id);
+  }
+  const today = Math.floor(now / DAY);
+  const last = db.prepare('SELECT day FROM refreshes WHERE role = ?').get(role)?.day ?? 0;
+  // Rows of deleted accounts must not wait for ever.
+  if (changed.size + orphans < MIN_BATCH && !(orphans && today - last >= 30)) return shown;
+  transaction(db, () => {
+    db.prepare('DELETE FROM published WHERE role = ?').run(role);
+    const add = db.prepare('INSERT INTO published VALUES (?,?,?,?,?,?,?,?)');
+    const done = db.prepare('UPDATE reports SET publish_at = 0 WHERE id = ? AND publish_at <> 0');
+    for (const r of current) { add.run(role, r.job_id, r.report_id, r.sen, r.edu, r.reg, r.gender, r.monthly); done.run(r.report_id); }
+    db.prepare('INSERT INTO refreshes VALUES (?, ?) ON CONFLICT(role) DO UPDATE SET day = excluded.day').run(role, today);
+  });
+  return read();
 }
 
 const matches = (rows, filters) => rows.filter((r) => DIMS.every((d) => !filters[d] || r[d] === filters[d]));
@@ -50,13 +75,11 @@ function mayShow(roleRows, filters) {
     visibleValues(matches(roleRows, { ...filters, [d]: '' }), d).has(filters[d]));
 }
 
-const NARROW_TO_WIDE = [['sen', 'edu', 'reg'], ['sen', 'edu'], ['sen', 'reg'], ['edu', 'reg'], ['sen'], ['edu'], ['reg']];
-/** The narrowest group like this person that may be shown, or null if only the whole role can. */
+/** The closest group to this person that may be shown, or null if only the whole role can. */
 export function peerFilters(roleRows, person) {
-  for (const dims of NARROW_TO_WIDE) {
-    if (!dims.every((d) => person[d])) continue;
-    const filters = Object.fromEntries(DIMS.map((d) => [d, dims.includes(d) ? person[d] : '']));
-    if (mayShow(roleRows, filters)) return filters;
+  for (const d of ['sen', 'edu', 'reg']) {
+    const filters = { sen: '', edu: '', reg: '', [d]: person[d] };
+    if (person[d] && mayShow(roleRows, filters)) return filters;
   }
   return null;
 }
@@ -103,19 +126,23 @@ export function combinationStats(roleRows, filters, unlocked) {
         return { id, n: v.length, med: round500(quantile(v, 0.5)) };
       });
   }
-  return {
+  const basic = {
     enough: true,
     locked: false,
     n,
     med: round500(quantile(s, 0.5)),
+    breakdown,
+    // Only for the whole role: narrowed down by a filter it would describe too few people.
+    gender: DIMS.some((d) => filters[d]) ? null : genderMedians(list),
+  };
+  if (n < MIN_DETAIL) return basic;
+  return {
+    ...basic,
     avg: round500(mean(s)),
     low: round500(mean(s.slice(0, edge))),
     high: round500(mean(s.slice(-edge))),
     q1: round500(quantile(s, 0.25)),
     q3: round500(quantile(s, 0.75)),
     hist: histogram(s),
-    breakdown,
-    // Only for the whole role: narrowed down by filters it would describe too few people.
-    gender: DIMS.some((d) => filters[d]) ? null : genderMedians(list),
   };
 }

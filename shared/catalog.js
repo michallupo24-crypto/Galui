@@ -61,7 +61,7 @@ export const ROLE_GROUPS = [
     { id: 'fo', l: "מנהל/ת עבודה בבנייה" },
     { id: 'el', l: "חשמלאי/ת מוסמך/ת או ראשי/ת" },
     { id: 'ep', l: "חשמלאי/ת מעשי/ת" },
-    { id: 'et', l: "טכנאי/ת אלקטרוניקה" },
+    { id: 'et', l: "טכנאי/ת התקנות ושירות" },
     { id: 'im', l: "מכונאי/ת תעשייה" },
     { id: 'am', l: "מכונאי/ת רכב" },
     { id: 'wl', l: "מסגר/ית" },
@@ -78,10 +78,10 @@ export const ROLE_GROUPS = [
 ];
 export const ROLES = ROLE_GROUPS.flatMap((x) => x.roles);
 export const SEN = [
-  { id: 's0', l: 'עד שנה', t: 'פחות משנה' },
-  { id: 's1', l: '1 עד 3 שנים', t: '1–3 שנים' },
-  { id: 's2', l: '3 עד 5 שנים', t: '3–5 שנים' },
-  { id: 's3', l: '5 עד 8 שנים', t: '5–8 שנים' },
+  { id: 's0', l: 'פחות משנה', t: 'פחות משנה' },
+  { id: 's1', l: '1–2 שנים', t: '1–2 שנים' },
+  { id: 's2', l: '3–4 שנים', t: '3–4 שנים' },
+  { id: 's3', l: '5–7 שנים', t: '5–7 שנים' },
   { id: 's4', l: '8+ שנים', t: '8+ שנים' },
 ];
 export const EDU = [
@@ -108,7 +108,9 @@ export const DIMS = ['sen', 'edu', 'reg'];
 // Words for random handles: [latin, hebrew].
 export const WORDS = [['sulam', 'סולם'], ['tapuz', 'תפוז'], ['gezer', 'גזר'], ['kova', 'כובע'], ['dag', 'דג'], ['anan', 'ענן'], ['tsipor', 'ציפור'], ['sus', 'סוס'], ['chatul', 'חתול'], ['ner', 'נר'], ['yareach', 'ירח'], ['shemesh', 'שמש'], ['zayit', 'זית'], ['rimon', 'רימון'], ['tamar', 'תמר'], ['gal', 'גל'], ['sela', 'סלע'], ['kinor', 'כינור'], ['tof', 'תוף'], ['kadur', 'כדור'], ['sefer', 'ספר'], ['agas', 'אגס'], ['tsav', 'צב'], ['nahar', 'נהר'], ['pil', 'פיל'], ['dvash', 'דבש'], ['shaked', 'שקד']];
 
-export const MIN_REPORTS = 5;
+export const MIN_REPORTS = 10; // below this nothing is shown
+export const MIN_DETAIL = 20; // below this only the median: five figures about ten people would give them all away
+export const MIN_BATCH = 5; // figures of a role change only when at least this many jobs changed
 export const MAX_JOBS = 3;
 export const HOURS_PER_MONTH = 182;
 export const MONTHLY_MIN = 3000;
@@ -120,6 +122,7 @@ export const toMonthly = (salary, period) =>
 /** 0–4. Signup requires at least 2, on both sides. */
 export function passwordScore(p) {
   if (!p || p.length < 8) return p ? 1 : 0;
+  if (/^\d+$/.test(p) || new Set(p).size < 5) return 1; // 12345678, aaaaaaa1
   return 1 + (/[A-Zא-ת]/.test(p) ? 1 : 0) + (/\d/.test(p) ? 1 : 0)
     + (/[^A-Za-z0-9א-ת]/.test(p) || p.length >= 12 ? 1 : 0);
 }

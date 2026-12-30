@@ -1,16 +1,25 @@
 import { useEffect, useRef } from 'react';
 
-/** Piles equal balls on a floor, each at its own x: the lowest free place wins. Returns heights of centres above the floor. */
-export function pile(xs, r) {
+/**
+ * Heaps equal balls on a floor. Each belongs at its x but may roll up to `slack` aside to lie lower,
+ * so the heap looks like one. Returns [{ x, y }], y being the height of the centre above the floor.
+ */
+export function pile(xs, r, slack = 0) {
   const placed = [];
   const d = r * 2 + 1;
-  return xs.map((x) => {
-    const near = placed.filter((p) => Math.abs(p.x - x) < d);
-    const spots = [r, ...near.map((p) => p.y + Math.sqrt(d * d - (p.x - x) ** 2))].sort((a, b) => a - b);
-    const y = spots.find((h) => near.every((p) => (p.x - x) ** 2 + (p.y - h) ** 2 >= d * d - 1e-6));
-    placed.push({ x, y });
-    return y;
-  });
+  const shifts = slack ? [0, 0.35, -0.35, 0.7, -0.7, 1, -1].map((k) => k * slack) : [0];
+  for (const home of xs) {
+    let best = null;
+    for (const s of shifts) {
+      const x = home + s;
+      const near = placed.filter((p) => Math.abs(p.x - x) < d);
+      const spots = [r, ...near.map((p) => p.y + Math.sqrt(d * d - (p.x - x) ** 2))].sort((m, n) => m - n);
+      const y = spots.find((h) => near.every((p) => (p.x - x) ** 2 + (p.y - h) ** 2 >= d * d - 1e-6));
+      if (!best || y < best.y - r * 0.3) best = { x, y };
+    }
+    placed.push(best);
+  }
+  return placed;
 }
 
 export const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -24,10 +33,11 @@ export function useBalls(box, homes) {
   const wake = useRef(() => {});
   useEffect(() => {
     const el = box.current;
+    if (!homes.length) return undefined;
     const dots = [...el.querySelectorAll('.ball')];
     const calm = still();
     const old = balls.current;
-    balls.current = homes.map((h, i) => old[i] ?? { x: h.x, y: calm ? h.y : -40 - Math.random() * 260 - i * 7, vx: 0, vy: 0 });
+    balls.current = homes.map((h, i) => old[i] ?? { x: h.x, y: calm ? h.y : -40 - (h.x / (el.clientWidth || 1)) * 500 - Math.random() * 160, vx: 0, vy: 0 });
     let raf = 0;
     let last = 0;
     let mouse = null;
@@ -77,14 +87,24 @@ export function useBalls(box, homes) {
         idle = setTimeout(() => { mouse = null; }, 60);
       } else mouse = null;
     };
+    // Now and then somebody blinks.
+    const winks = setInterval(() => {
+      const it = dots[Math.floor(Math.random() * dots.length)];
+      if (document.hidden || !it) return;
+      it.classList.add('wink');
+      setTimeout(() => it.classList.remove('wink'), 170);
+    }, 500);
     window.addEventListener('pointermove', look, { passive: true });
-    return () => { cancelAnimationFrame(raf); clearTimeout(idle); window.removeEventListener('pointermove', look); };
+    return () => { cancelAnimationFrame(raf); clearInterval(winks); clearTimeout(idle); window.removeEventListener('pointermove', look); };
   }, [box, homes]);
 
-  /** Everyone jumps. */
-  return () => {
+  /** Balls jump: those around x, or all of them. */
+  return (x) => {
     if (still()) return;
-    balls.current.forEach((b) => { b.vy = -500 - Math.random() * 500; b.vx = (Math.random() - 0.5) * 300; });
+    for (const b of balls.current) {
+      const near = x === undefined ? 1 : 1 - Math.abs(b.x - x) / 120;
+      if (near > 0) { b.vy = -near * (350 + Math.random() * 450); b.vx = (Math.random() - 0.5) * 260 * near; }
+    }
     wake.current();
   };
 }

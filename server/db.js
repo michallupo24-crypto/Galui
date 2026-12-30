@@ -39,6 +39,16 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE INDEX IF NOT EXISTS reports_job ON reports(job_id);
 CREATE INDEX IF NOT EXISTS reports_role ON reports(role);
+-- What the public figures are computed from. A role is refreshed only in batches, so that
+-- comparing before and after never singles out one report. Rows of a deleted account lose
+-- their link at once and leave with the next refresh.
+CREATE TABLE IF NOT EXISTS published (
+  role TEXT NOT NULL, job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL, report_id INTEGER,
+  sen TEXT NOT NULL, edu TEXT NOT NULL, reg TEXT NOT NULL, gender TEXT NOT NULL, monthly INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS published_role ON published(role);
+CREATE INDEX IF NOT EXISTS published_job ON published(job_id);
+CREATE TABLE IF NOT EXISTS refreshes (role TEXT PRIMARY KEY, day INTEGER NOT NULL);
 `;
 
 export function openDb(path) {

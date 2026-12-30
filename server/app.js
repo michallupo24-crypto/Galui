@@ -8,7 +8,7 @@ import {
 import { transaction } from './db.js';
 import { combinationStats, peerFilters, publishedRows } from './stats.js';
 import {
-  cookieName, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
+  addressKey, cookieName, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
 } from './auth.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -86,22 +86,23 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     write: limiter(30, 60 * MINUTE),
     read: limiter(300, MINUTE),
   };
+  setInterval(() => Object.values(limits).forEach((l) => l.sweep(clock())), 5 * MINUTE).unref();
   const limit = (name, key) => {
     if (!limits[name](key, clock())) throw new HttpError(429, 'too_many', 'יותר מדי ניסיונות. אפשר לנסות שוב בעוד כמה דקות.');
   };
-  // One IPv6 customer controls a whole /64.
-  const address = (req) => (req.ip?.includes(':') && !req.ip.includes('.') ? req.ip.split(':').slice(0, 4).join(':') : String(req.ip));
+  const address = (req) => addressKey(req.ip);
   const auth = (req, res, next) => (req.user ? next() : next(new HttpError(401, 'login', 'צריך להיכנס לחשבון.')));
   const startSession = (res, userId) => res.cookie(COOKIE, createSession(db, userId, clock()), cookieOptions(secureCookies));
   const month = () => new Date(clock()).toISOString().slice(0, 7);
 
+  const isPublished = db.prepare('SELECT 1 FROM published WHERE report_id = ?');
   const historyOf = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC');
   const latest = db.prepare('SELECT * FROM reports WHERE job_id = ? ORDER BY id DESC LIMIT 1');
   const jobsOf = (userId) => db.prepare('SELECT id FROM jobs WHERE user_id = ? ORDER BY id').all(userId).map(({ id }) => {
     const [last, ...older] = historyOf.all(id);
-    const { role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at } = last;
+    const { role, sen, edu, reg, gender, salary, period, monthly, created_month } = last;
     return {
-      id, role, sen, edu, reg, gender, salary, period, monthly, month: created_month, pending: publish_at > clock(),
+      id, role, sen, edu, reg, gender, salary, period, monthly, month: created_month, pending: !isPublished.get(last.id),
       history: older.map((r) => ({ role: r.role, monthly: r.monthly, month: r.created_month })),
     };
   });
@@ -114,11 +115,11 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   const insertReport = (jobId, r, publishAt) => db.prepare(`INSERT INTO reports
     (job_id, role, sen, edu, reg, gender, salary, period, monthly, created_month, publish_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
     .run(jobId, r.role, r.sen, r.edu, r.reg, r.gender, r.salary, r.period, r.monthly, month(), publishAt);
-  // Published 2–7 days later, so a new dot cannot be matched to the moment someone reported.
-  const randomPublishTime = () => clock() + randomInt(2 * DAY, 7 * DAY);
+  // Joins the figures 2–7 days later at the earliest; whole days only.
+  const randomPublishDay = () => (Math.floor(clock() / DAY) + randomInt(2, 8)) * DAY;
   const addJob = (userId, r) => {
     const { lastInsertRowid } = db.prepare('INSERT INTO jobs (user_id) VALUES (?)').run(userId);
-    insertReport(lastInsertRowid, r, randomPublishTime());
+    insertReport(lastInsertRowid, r, randomPublishDay());
   };
   const assertRoleFree = (userId, role, exceptJob) => {
     if (jobsOf(userId).some((j) => j.role === role && j.id !== exceptJob)) throw new HttpError(409, 'duplicate', 'כבר יש לך דיווח בתפקיד הזה. אפשר לעדכן אותו.');
@@ -152,6 +153,8 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
       filters[d] = req.query[d] || '';
       if (filters[d] && !isOption(d, filters[d])) throw bad('הסינון לא מוכר.');
     }
+    // One at a time: groups cut by two filters could be worked out from each other.
+    if (DIMS.filter((d) => filters[d]).length > 1) throw bad('אפשר לסנן לפי דבר אחד בכל פעם.');
     res.json(combinationStats(publishedRows(db, role, { now: clock(), demo }), filters, !!req.user));
   });
 
@@ -264,9 +267,9 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
       assertRoleFree(req.user.id, report.role, jobId);
       const last = latest.get(jobId);
       // Still waiting: replace it. Already published: it stays visible until the update is published.
-      const waiting = last.publish_at > clock();
+      const waiting = !isPublished.get(last.id);
       if (waiting) db.prepare('DELETE FROM reports WHERE id = ?').run(last.id);
-      insertReport(jobId, report, waiting ? last.publish_at : randomPublishTime());
+      insertReport(jobId, report, waiting ? last.publish_at : randomPublishDay());
     });
     res.json(profile(req.user));
   });
@@ -279,7 +282,10 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     res.json({ ok: true });
   });
 
-  api.delete('/me', auth, (req, res) => {
+  api.delete('/me', auth, async (req, res) => {
+    limit('loginHandle', req.user.handle);
+    const hash = await slowHash(String(req.body.password ?? '').slice(0, 200), req.user.pass_salt);
+    if (!same(hash, req.user.pass_hash)) throw new HttpError(403, 'credentials', 'הסיסמה לא נכונה.');
     db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); // the write-ahead log must not keep a copy
     clearSession(res).json({ ok: true });
