@@ -60,36 +60,48 @@ test('visitor reports, creates an account and sees the numbers', async ({ page }
   await page.getByRole('checkbox').check();
   await healthy(page);
   await button(page, 'לראות כמה מרוויחים').click();
-  await expect(page.locator('.big-number')).toHaveText(/^₪\d\d,[05]00$/);
-  await expect(page.getByText('השכר שלי')).toBeVisible();
+  await expect(page.locator('.figure')).toHaveText(/^₪\d\d,[05]00$/);
+  await expect(page.locator('.mark.you')).toContainText('השכר שלי');
   await healthy(page);
 });
 
-test('the game: five guesses, by keyboard, with the real figure after each', async ({ page }) => {
+test('the game: five guesses by keyboard, then where I stand', async ({ page }) => {
   await page.goto('/');
+  await button(page, 'לנחש').click();
   const slider = page.getByRole('slider', { name: 'הניחוש שלי' });
   for (let i = 1; i <= 5; i += 1) {
-    await expect(page.locator('.rounds')).toHaveText(`תפקיד ${i} מתוך 5`);
-    await expect(page.locator('.say.real')).toHaveCount(0);
+    await expect(page.locator('.who')).toContainText(`${i} מתוך 5`);
     await slider.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(page.locator('.say.mine')).toHaveText('₪15,500');
-    await button(page, 'זה הניחוש שלי').click();
-    await expect(page.locator('.say.real')).toBeVisible();
-    if (i === 1) await healthy(page);
-    await button(page, i < 5 ? 'לתפקיד הבא' : 'לתוצאה').click();
+    await expect(page.locator('.figure')).toHaveText('₪15,500');
+    await button(page, 'לשחרר').click();
+    if (i === 1) { await expect(button(page, 'הבא')).toBeEnabled(); await healthy(page); }
+    await button(page, i < 5 ? 'הבא' : 'לתוצאה').click();
   }
-  await expect(page.locator('.results li')).toHaveCount(5);
+  await expect(page.locator('.recap li')).toHaveCount(5);
   await healthy(page);
-  await button(page, 'עוד סיבוב').click();
-  await expect(slider).toHaveValue('15000');
+  await button(page, 'ואיפה אני?').click();
+  await page.getByLabel('השכר שלי, ברוטו לחודש').fill('16500');
+  await expect(page.locator('.who')).toContainText(/מעל החציון של \d+ מתוך \d+/);
+  await healthy(page);
+  await button(page, 'להשוות לאנשים כמוני').click();
+  await expect(page.getByLabel('שכר ברוטו')).toHaveValue('16,500');
+});
+
+test('the balls come to rest in piles without overlapping', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForTimeout(3500);
+  const at = () => page.locator('.pile .ball').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; }));
+  const balls = await at();
+  expect(await at()).toEqual(balls);
+  for (const [i, a] of balls.entries()) for (const b of balls.slice(i + 1)) expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(a[2] - 1);
 });
 
 test('visitor never receives salary figures from reports', async ({ page }) => {
   const seen = [];
   page.on('response', async (r) => { if (r.url().includes('/api/stats')) seen.push(await r.json()); });
   await page.goto('/search?role=be');
-  await expect(page.locator('.big-number')).toHaveText('₪??,???');
+  await expect(page.locator('.figure')).toHaveText('₪??,???');
   await expect.poll(() => seen.length).toBeGreaterThan(0);
   for (const s of seen) expect(Object.keys(s).sort()).toEqual(['enough', 'locked', 'n']);
 });
@@ -104,14 +116,14 @@ test('member: people like me, chart by keyboard, shared link, comparison', async
   await page.locator('.dot').first().evaluate((el) => { el.dataset.same = '1'; });
   await button(page, 'אנשים כמוני').click();
   await expect(page).toHaveURL(/role=be&sen=s2/);
-  await expect(page.locator('.tile.set').nth(1)).toContainText('3–5 שנים');
+  await expect(page.locator('.blank').nth(1)).toContainText('3–5 שנים');
   await expect(page.locator('.dot[data-same]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'מגדר', exact: true })).toHaveCount(0);
   await page.locator('.bin').first().focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.picked')).toContainText('בטווח הזה');
   await page.reload();
-  await expect(page.locator('.tile.set').nth(1)).toContainText('3–5 שנים');
+  await expect(page.locator('.blank').nth(1)).toContainText('3–5 שנים');
 
   await button(page, 'השוואה לתפקיד אחר').click();
   await page.getByLabel('חיפוש תפקיד').fill('מורה');
@@ -120,7 +132,7 @@ test('member: people like me, chart by keyboard, shared link, comparison', async
   await expect(page.locator('.gap-note')).toContainText(/Backend.*גבוה ב-/);
   await healthy(page);
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'חיפוש שכר' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'כמה מרוויחים' })).toBeVisible();
 });
 
 test('account: update keeps history, password change, logout, login, deletion', async ({ page }) => {
@@ -182,7 +194,7 @@ test('a button does not flicker when the pointer rests on its lower edge', async
   test.skip(isMobile, 'no pointer to hover with');
   await page.emulateMedia({ reducedMotion: 'reduce' }); // without a transition the flicker is constant
   await page.goto('/');
-  const target = button(page, 'זה הניחוש שלי');
+  const target = button(page, 'להוסיף את השכר שלי');
   const box = await target.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height - 0.5);
   await page.waitForTimeout(300);

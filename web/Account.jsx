@@ -106,7 +106,7 @@ export function Login({ onDone, onContribute }) {
           <button type="button" className="link" onClick={() => { setRecover(!recover); setErr(''); }}>{recover ? 'חזרה לכניסה' : 'שכחתי את הסיסמה'}</button>
           <button type="submit" className="btn primary" disabled={busy}>{recover ? 'החלפת סיסמה' : 'כניסה'}</button>
         </div>
-        <p className="small muted">אין לך חשבון? <button type="button" className="link" onClick={onContribute}>מתחילים בהוספת שכר</button></p>
+        <p className="small muted">אין לך חשבון? <button type="button" className="link" onClick={() => onContribute()}>מתחילים בהוספת שכר</button></p>
       </form>
     </main>
   );

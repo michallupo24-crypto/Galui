@@ -70,7 +70,7 @@ export default function App() {
 
   const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/search', { replace: true }); };
   const leave = () => { clearStats(); setMe({ ...me, user: null, jobs: [] }); setMode('new'); setForm(BLANK); setReport(null); go('/', { replace: true }); };
-  const startNew = () => { setMode('new'); go('/report'); };
+  const startNew = (salary) => { setMode('new'); if (salary > 0) setForm({ ...BLANK, salary: String(salary) }); go('/report'); };
   const startUpdate = (j) => {
     setMode('update'); setJobId(j.id);
     setForm({ role: j.role, sen: j.sen, edu: j.edu, reg: j.reg || '-', gender: j.gender, salary: String(j.salary), period: j.period }); go('/report');
@@ -114,19 +114,18 @@ export default function App() {
         {flow && <span className="flow">{flow}</span>}
       </div></header>
 
-      {screen === '/' && <Home member={member} onContribute={startNew} link={link} say={say} celebrate={celebrate} />}
-      {screen === '/search' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={startNew} say={say}
+      {screen === '/' && <Home member={member} onContribute={(salary) => startNew(salary)} link={link} say={say} celebrate={celebrate} />}
+      {screen === '/search' && <Search key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={(salary) => startNew(salary)} say={say}
         onCompare={(role) => { const next = compared.includes(role) || compared.length === 3 ? [role] : [...compared, role]; setCompared(next); go('/compare', { query: `?r=${next.join(',')}` }); }} />}
       {screen === '/roles' && <Roles onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/search', { query: filterQuery(f) }); }} />}
-      {screen === '/compare' && <Compare roles={compared} setRoles={compare} member={member} onContribute={startNew} />}
+      {screen === '/compare' && <Compare roles={compared} setRoles={compare} member={member} onContribute={(salary) => startNew(salary)} />}
       {screen === '/privacy' && <Privacy />}
       {screen === '/report' && <Contribute key={`${mode}-${jobId}`} mode={mode} form={form} setForm={setForm} onNext={submitReport} onBack={() => go(member ? '/search' : '/')} />}
       {screen === '/account' && <CreateAccount onCreate={create} onBack={() => go('/report')} />}
-      {screen === '/login' && <Login onDone={enter} onContribute={startNew} />}
+      {screen === '/login' && <Login onDone={enter} onContribute={(salary) => startNew(salary)} />}
 
       {open && (
         <footer className="foot"><div>
-          <Logo className="on-dark" />
           <p>שכר בישראל, מדווח אנונימית. הדיווחים אינם מאומתים ואינם ייעוץ.</p>
           <nav aria-label="תחתון">{FOOT.map(([to, l]) => <a key={to} {...link(to)}>{l}</a>)}</nav>
         </div></footer>

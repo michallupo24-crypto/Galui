@@ -34,13 +34,13 @@ export default function Chart({ hist, q1, q3, marks }) {
   const column = (width || 1000) / (h.counts.length + 2);
   const step = Math.min(19, column * 0.85, (narrow ? 200 : 260) / tallest);
   const size = Math.max(3, step - Math.min(3, step * 0.2));
-  const chartH = Math.max(narrow ? 140 : 180, Math.ceil(tallest * step) + 28);
+  const chartH = Math.max(narrow ? 140 : 180, Math.ceil(tallest * step) + 40);
 
   const dots = stacks.flatMap((n, i) => {
     const value = h.start + (i + 0.5) * h.width;
     const kind = value >= q1 && value <= q3 ? 'mid' : '';
     return Array.from({ length: n }, (_, k) => ({
-      i, kind, x: pct(value), y: chartH / 2 + Math.ceil(k / 2) * (k % 2 ? -1 : 1) * step,
+      i, kind, x: pct(value), y: chartH - size / 2 - k * step,
     }));
   });
 
@@ -85,9 +85,9 @@ export default function Chart({ hist, q1, q3, marks }) {
           ))}
           {dots.map((d, n) => (
             <span key={n} className={`dot ${d.kind}`}
-              style={{ left: `${settled ? d.x : 50}%`, top: settled ? d.y : chartH / 2, '--s': `${size}px`, opacity: settled ? 1 : 0, transitionDelay: `${settled ? 0 : Math.round((n * 180) / dots.length)}ms` }} />
+              style={{ left: `${d.x}%`, top: settled ? d.y : -30, '--s': `${size}px`, opacity: settled ? 1 : 0, transitionDelay: `${settled ? 0 : Math.round(((n * 37) % 97) * 3)}ms` }} />
           ))}
-          {you && <span className="you-dot" style={{ left: `${you.x}%`, top: chartH / 2 }} />}
+          {you && <span className="you-dot" style={{ left: `${you.x}%`, top: Math.max(17, chartH - (stacks[Math.max(0, Math.min(stacks.length - 1, Math.floor((you.value - h.start) / h.width)))] ?? 0) * step - 17) }} />}
         </div>
         {placed.map((p) => (
           <div key={p.label} className={`mark ${p.you ? 'you' : ''}`} style={{ left: `${p.lx}%`, top: top(p) }}><span dir="rtl">{p.label} <b dir="ltr">{p.text}</b></span></div>
@@ -95,7 +95,7 @@ export default function Chart({ hist, q1, q3, marks }) {
         {showLeast && <><div className="least-line" style={{ left: `${pct(least)}%`, top: topH, height: chartH }} /><span className="tick" dir="rtl" style={{ left: `${Math.max(narrow ? 12 : 4, pct(least))}%`, top: topH + chartH + 8 }}>שכר מינימום</span></>}
         {ticks.map((t) => <span key={t} className="tick" style={{ left: `${pct(t)}%`, top: topH + chartH + 8 }}>{compact(t)}</span>)}
       </div>
-      <span className="small muted">{perDot > 1 ? `כל נקודה היא כ-${perDot} דיווחים` : 'כל נקודה היא דיווח'}, מקובצים לטווחי שכר. הכהות הן בערך חצי המדווחים שבאמצע.</span>
+      <span className="small muted">{perDot > 1 ? `כל נקודה היא כ-${perDot} דיווחים` : 'כל נקודה היא דיווח'}, מקובצים לטווחי שכר. הכתומות הן בערך חצי המדווחים שבאמצע.</span>
       {sel != null && h.counts[sel] != null && (
         <div className="picked" role="status"><span className="tag big">{range(h, sel)}</span><span className="grow">{reports(h.counts[sel])} בטווח הזה</span>
           <button type="button" className="round dark" aria-label="סגירה" onClick={() => setSel(null)}>✕</button></div>

@@ -25,27 +25,26 @@ export function Avatar({ handle, size = '', turns = 0 }) {
   return <Face className={`avatar ${size}`} colors={FACES[Math.abs(h) % FACES.length]} style={{ transform: `rotate(${turns * 360}deg)` }} />;
 }
 
-const EMPTY = { role: 'מה התפקיד?', sen: 'כמה ותק?', edu: 'איזו השכלה?', reg: 'לא חובה' };
-const KEYS = ['role', ...DIMS];
+const EMPTY = { role: 'איזה תפקיד?', sen: 'כמה ותק?', edu: 'איזו השכלה?', reg: 'איפה? לא חובה' };
+// The words before each blank. A region joins its "in": במרכז, בדרום.
+const WORDS = {
+  search: { role: 'בתפקיד', sen: 'עם', edu: 'ועם', reg: '' },
+  report: { role: 'אני עובד/ת בתור', sen: 'עם', edu: 'ועם', reg: '' },
+};
 
-/** The four tiles and the tray of options under them; shared by search and reporting. */
-export function Tiles({ values, open, setOpen, pick, reporting = false }) {
+/** A sentence with blanks to fill, and the options of the open blank under it. Shared by search and reporting. */
+export function Sentence({ values, open, setOpen, pick, reporting = false }) {
+  const words = WORDS[reporting ? 'report' : 'search'];
   const text = (k) => {
-    if (values[k] === '-') return 'לא צוין';
-    if (values[k]) return shortLabel(k, values[k]);
-    return reporting ? EMPTY[k] : ALL_LABEL[k];
+    if (values[k] === '-') return 'בלי לציין אזור';
+    if (values[k]) return k === 'reg' ? `ב${label(k, values[k])}` : k === 'sen' ? `${shortLabel(k, values[k])} ותק` : label(k, values[k]);
+    return reporting ? EMPTY[k] : k === 'reg' ? 'בכל הארץ' : ALL_LABEL[k];
   };
   return (
     <>
-      <div className="tiles">
-        {KEYS.map((k, i) => (
-          <div className="tile-cell" key={k}>
-            {i > 0 && <span className="plus" aria-hidden="true">+</span>}
-            <button type="button" className={`tile ${values[k] ? 'set' : ''} ${open === k ? 'open' : ''}`} aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>
-              <span className="tile-label"><span>{DIM_LABEL[k]}</span><span className="arrow" aria-hidden="true">▼</span></span>
-              <span className="tile-value">{text(k)}</span>
-            </button>
-          </div>
+      <div className="sentence">
+        {['role', ...DIMS].map((k) => (
+          <span key={k}>{' '}{words[k] && `${words[k]} `}<button type="button" className={`blank ${values[k] ? 'set' : ''}`} aria-expanded={open === k} aria-label={`${DIM_LABEL[k]}: ${text(k)}`} onClick={() => setOpen(open === k ? null : k)}>{text(k)}</button>{' '}</span>
         ))}
       </div>
       {open && <Tray key={open} dim={open} value={values[open]} reporting={reporting} close={() => setOpen(null)} pick={(id) => pick(open, id)} />}
