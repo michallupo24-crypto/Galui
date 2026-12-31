@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { MAX_JOBS, OPTIONS, generateCodes, randomHandle } from '../shared/catalog.js';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { MAX_JOBS, generateCodes, randomHandle } from '../shared/catalog.js';
 import { CreateAccount, Drawer, Login } from './Account.jsx';
 import Compare from './Compare.jsx';
 import Contribute, { BLANK } from './Contribute.jsx';
@@ -7,23 +7,26 @@ import Home, { MODES } from './Home.jsx';
 import Privacy from './Privacy.jsx';
 import Roles from './Roles.jsx';
 import Search from './Search.jsx';
-import { api, clearStats, filterQuery, filtersFromUrl } from './lib.js';
+import { api, clearStats, filterQuery, filtersFromUrl, isRole, setAddedRoles } from './lib.js';
 import Logo from './Logo.jsx';
 import { Alert, Avatar } from './parts.jsx';
+
+const Admin = lazy(() => import('./Admin.jsx')); // only the owner ever loads it
 
 const NAV = [['/', 'בית'], ['/search', 'חיפוש'], ['/roles', 'כל המקצועות'], ['/compare', 'השוואה']];
 const FOOT = [...NAV, ['/privacy', 'פרטיות']];
 const OPEN = FOOT.map(([p]) => p);
-const TITLES = { '/search': 'חיפוש שכר', '/roles': 'כל המקצועות', '/compare': 'השוואה', '/privacy': 'פרטיות', '/login': 'כניסה', '/report': 'הוספת שכר', '/account': 'חשבון חדש' };
+const TITLES = { '/search': 'חיפוש שכר', '/roles': 'כל המקצועות', '/compare': 'השוואה', '/privacy': 'פרטיות', '/login': 'כניסה', '/report': 'הוספת שכר', '/account': 'חשבון חדש', '/admin': 'ניהול' };
 const NO_FILTERS = { sen: '', edu: '', reg: '' };
 const comparedFromUrl = () => (new URLSearchParams(window.location.search).get('r') ?? '').split(',')
-  .filter((id, i, a) => OPTIONS.role.some((o) => o.id === id) && a.indexOf(id) === i).slice(0, 3);
+  .filter((id, i, a) => isRole(id) && a.indexOf(id) === i).slice(0, 3);
 
 const homeMode = () => { const m = new URLSearchParams(window.location.search).get('m'); return MODES.some(([k]) => k === m) ? m : 'see'; };
 const newAccount = () => ({ handle: randomHandle(), codes: generateCodes() });
 
 export default function App() {
-  const [me, setMe] = useState(null);
+  const [me, keepMe] = useState(null);
+  const setMe = useCallback((m) => { setAddedRoles(m.roles); keepMe(m); }, []);
   const [loadErr, setLoadErr] = useState('');
   const [path, setPath] = useState(window.location.pathname);
   const [filters, setFilters] = useState(() => filtersFromUrl() ?? { role: 'be', ...NO_FILTERS });
@@ -53,8 +56,8 @@ export default function App() {
 
   const load = useCallback(() => {
     setLoadErr('');
-    api('GET', '/me').then((m) => { setMe(m); if (m.jobs[0] && !filtersFromUrl()) setFilters({ ...NO_FILTERS, role: m.jobs[0].role }); }, (e) => setLoadErr(e.message));
-  }, []);
+    api('GET', '/me').then((m) => { setMe(m); setCompared(comparedFromUrl()); const f = filtersFromUrl(); if (f || m.jobs[0]) setFilters(f ?? { ...NO_FILTERS, role: m.jobs[0].role }); }, (e) => setLoadErr(e.message));
+  }, [setMe]);
   useEffect(load, [load]);
   useEffect(() => {
     const back = () => {
@@ -68,7 +71,7 @@ export default function App() {
 
   const member = !!me?.user;
   // Steps that need something the page no longer holds (after a reload, say) fall back a step.
-  let screen = [...OPEN, '/report', ...(member ? [] : ['/account', '/login'])].includes(path) ? path : '/';
+  let screen = [...OPEN, '/report', '/admin', ...(member ? [] : ['/account', '/login'])].includes(path) ? path : '/';
   if (screen === '/account' && !report) screen = '/report';
   if (screen === '/report' && member && mode === 'new') screen = '/';
   useEffect(() => { if (me && screen !== path) go(screen, { replace: true }); }, [me, screen, path, go]);
@@ -92,21 +95,22 @@ export default function App() {
 
   const enter = (m) => { clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: m.jobs[0]?.role ?? 'be' }); setForm(BLANK); setReport(null); go('/search', { replace: true, query: filterQuery({ role: m.jobs[0]?.role ?? 'be' }) }); };
   const leave = () => { clearStats(); setMe({ ...me, user: null, jobs: [] }); setMode('new'); setForm(BLANK); setReport(null); go('/', { replace: true }); };
-  const startNew = ({ salary, role } = {}) => { setMode('new'); setForm((f) => ({ ...f, ...(salary > 0 && { salary: String(salary), period: 'month' }), ...(role && { role }) })); go('/report'); };
+  const startNew = ({ salary, role, newRole = '' } = {}) => { setMode('new'); setForm((f) => ({ ...f, ...(salary > 0 && { salary: String(salary), period: 'month' }), ...(role && { role, newRole }) })); go('/report'); };
   const changeShow = (m) => { if (m === show) return; setShow(m); window.history.pushState(null, '', m === 'see' ? '/' : `/?m=${m}`); };
   // The drawer is a step of its own, so Back closes it.
   const openDrawer = () => { window.history.pushState({ drawer: true }, ''); setDrawer(true); };
   const closeDrawer = () => { if (window.history.state?.drawer) window.history.back(); else setDrawer(false); };
   const startUpdate = (j) => {
     setMode('update'); setJobId(j.id);
-    setForm({ role: j.role, sen: j.sen, edu: j.edu, reg: j.reg || '-', gender: j.gender, salary: String(j.salary), period: j.period }); go('/report', { replace: !!window.history.state?.drawer });
+    setForm({ role: j.role, newRole: '', sen: j.sen, edu: j.edu, reg: j.reg || '-', gender: j.gender, salary: String(j.salary), period: j.period }); go('/report', { replace: !!window.history.state?.drawer });
   };
   const startAdd = () => { setMode('add'); setForm(BLANK); go('/report', { replace: !!window.history.state?.drawer }); };
 
   const submitReport = async (r) => {
     if (mode === 'new') { setReport(r); go('/account'); return; }
     const m = mode === 'add' ? await api('POST', '/jobs', r) : await api('PUT', `/jobs/${jobId}`, r);
-    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role: r.role }); setForm(BLANK); go('/search', { replace: true, query: filterQuery({ role: r.role }) });
+    const { role } = mode === 'add' ? m.jobs.at(-1) : m.jobs.find((j) => j.id === jobId); // a new role has its id only now
+    clearStats(); setMe(m); setFilters({ ...NO_FILTERS, role }); setForm(BLANK); go('/search', { replace: true, query: filterQuery({ role }) });
     say(mode === 'add' ? 'המשרה נוספה. היא תיכנס לנתונים יחד עם עוד דיווחים.' : 'נשמר. העדכון ייכנס לנתונים יחד עם עוד דיווחים.');
   };
   const celebrate = () => { clearTimeout(partyTimer.current); setParty((n) => n + 1); partyTimer.current = setTimeout(() => setParty(0), 3200); };
@@ -126,7 +130,7 @@ export default function App() {
 
   if (!me) return loadErr ? <main className="page"><div className="card"><Alert>{loadErr}</Alert><button type="button" className="btn accent start" onClick={load}>לנסות שוב</button></div></main> : null;
 
-  const flow = screen === '/account' ? 'שלב 2 מתוך 2' : screen === '/report' ? { new: 'שלב 1 מתוך 2', add: 'משרה נוספת', update: 'עדכון שכר' }[mode] : null;
+  const flow = screen === '/admin' ? 'רק למי שמנהל את האתר' : screen === '/account' ? 'שלב 2 מתוך 2' : screen === '/report' ? { new: 'שלב 1 מתוך 2', add: 'משרה נוספת', update: 'עדכון שכר' }[mode] : null;
   const open = OPEN.includes(screen);
   return (
     <div className="shell">
@@ -146,9 +150,10 @@ export default function App() {
       {screen === '/' && <Home member={member} mode={show} setMode={changeShow} amount={amount} setAmount={setAmount} onContribute={startNew} link={link} say={say} celebrate={celebrate} />}
       {screen === '/search' && <Search demo={me.demo} key={`${me.user?.handle}`} filters={filters} setFilters={search} chosen={!!filtersFromUrl()} jobs={me.jobs} member={member} onContribute={startNew} say={say}
         onCompare={(role) => { const next = compared.includes(role) || compared.length === 3 ? [role] : [...compared, role]; setCompared(next); go('/compare', { query: `?r=${next.join(',')}` }); }} />}
-      {screen === '/roles' && <Roles onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/search', { query: filterQuery(f) }); }} />}
+      {screen === '/roles' && <Roles onAdd={(name) => (member ? (startAdd(), setForm({ ...BLANK, role: 'new', newRole: name })) : startNew({ role: 'new', newRole: name }))} onPick={(role) => { const f = { ...NO_FILTERS, role }; setFilters(f); go('/search', { query: filterQuery(f) }); }} />}
       {screen === '/compare' && <Compare roles={compared} setRoles={compare} member={member} onContribute={startNew} />}
       {screen === '/privacy' && <Privacy />}
+      {screen === '/admin' && <Suspense fallback={null}><Admin say={say} /></Suspense>}
       {screen === '/report' && <Contribute demo={me.demo} key={`${mode}-${jobId}`} mode={mode} form={form} setForm={setForm} onNext={submitReport} onBack={() => go(member ? '/search' : '/')} />}
       {screen === '/account' && <CreateAccount account={account} setAccount={setAccount} onCreate={create} onBack={() => go('/report')} />}
       {screen === '/login' && <Login onDone={enter} onContribute={startNew} />}

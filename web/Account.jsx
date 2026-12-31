@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { generateCodes, passwordScore, randomHandle } from '../shared/catalog.js';
-import { api, hebrewWord, label, monthName, money } from './lib.js';
+import { api, hebrewWord, label, money, monthName, roleStatus } from './lib.js';
 import { Alert, Avatar, Codes, Page, PasswordInput, describe } from './parts.jsx';
 
 const SCORE = ['לפחות 8 תווים, כולל מספר או סימן.', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
@@ -169,7 +169,7 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onLogo
           <section className="card job" key={j.id}>
             <div className="row between"><h3 className="h3">{label('role', j.role)}</h3><span className="tag" dir="ltr">{money(j.monthly)}</span></div>
             <span className="small muted">{describe(j)}</span>
-            <strong className="small">{j.pending ? 'ממתין. ייכלל בחישוב יחד עם עוד דיווחים' : `פורסם · ${monthName(j.month)}`}</strong>
+            <strong className="small">{j.excluded ? 'לא נכלל בחישוב, כי הסכום נראה שגוי. אפשר לעדכן אותו.' : roleStatus(j.role) === 'rejected' ? 'המקצוע לא אושר. אפשר לעדכן ולבחור מקצוע אחר.' : roleStatus(j.role) === 'pending' ? 'ממתין לאישור המקצוע' : j.pending ? 'ממתין. ייכלל בחישוב יחד עם עוד דיווחים' : `פורסם · ${monthName(j.month)}`}</strong>
             <History job={j} />
             <button type="button" className="btn soft start" onClick={() => onUpdate(j)}>עדכון שכר</button>
           </section>

@@ -11,3 +11,14 @@ export function minWage(now = Date.now()) {
 }
 export const minWageFor = (period, w = minWage()) =>
   period === 'hour' ? w.hourly : period === 'year' ? Math.round(w.monthly * 1200) / 100 : w.monthly;
+
+/** By law a share of the adult wage, by age; the hourly rate divides the month by 173. */
+const YOUTH_HOURS = 173;
+export const YOUTH = [{ until: 16, share: 0.7 }, { until: 17, share: 0.75 }, { until: 18, share: 0.83 }];
+const youthWage = (share, period, w) => Math.round((w.monthly * share * (period === 'year' ? 12 : 1) * 100) / (period === 'hour' ? YOUTH_HOURS : 1)) / 100;
+export const youthFloor = (period, w = minWage()) => youthWage(YOUTH[0].share, period, w);
+
+/** Up to which birthday a wage below the adult minimum is still legal; 0 if at no age. */
+export function legalUntilAge(amount, period, w = minWage()) {
+  return YOUTH.filter((y) => amount >= youthWage(y.share, period, w)).at(-1)?.until ?? 0;
+}

@@ -103,6 +103,15 @@ export const REG = [
 export const GENDERS = [{ id: 'f', l: 'אישה' }, { id: 'm', l: 'גבר' }, { id: 'x', l: 'אחר' }];
 export const MIN_PER_GENDER = 10;
 export const OPTIONS = { role: ROLES, sen: SEN, edu: EDU, reg: REG };
+/** What a visitor may report as wrong. Fixed choices, no free text: nobody can write about anybody. */
+export const FLAG_KINDS = [
+  { id: 'name', about: 'role', l: 'השם שגוי או לא מובן' },
+  { id: 'double', about: 'role', l: 'המקצוע מופיע פעמיים' },
+  { id: 'offensive', about: 'role', l: 'השם פוגעני או לא מקצוע' },
+  { id: 'high', about: 'pay', l: 'השכר נראה גבוה מדי' },
+  { id: 'low', about: 'pay', l: 'השכר נראה נמוך מדי' },
+  { id: 'official', about: 'pay', l: 'הנתון הרשמי שגוי' },
+];
 export const DIMS = ['sen', 'edu', 'reg'];
 
 // Words for random handles: [latin, hebrew].
@@ -152,4 +161,13 @@ export function isHandle(h) {
   const m = /^([a-z]+)\.([a-z]+)\.(\d{3})$/.exec(typeof h === 'string' ? h : '');
   const known = (w) => WORDS.some(([x]) => x === w);
   return !!m && known(m[1]) && known(m[2]) && m[1] !== m[2] && m[3] >= '100';
+}
+
+/** A tidy label, or null. Free text could hold a phone number, an address or a name of a place on the web: refuse what looks like one. */
+export function cleanLabel(text) {
+  if (typeof text !== 'string') return null;
+  const label = text.normalize('NFC').replace(/\s+/g, ' ').trim();
+  const letters = label.match(/[\u05d0-\u05eaa-z]/gi)?.length ?? 0;
+  if (label.length > 40 || letters < 2 || !/^[\u05d0-\u05eaa-z0-9 "'׳״/()&+.,\-–]+$/i.test(label) || /\d{3}|www|\.(com|co|il|net)/i.test(label)) return null;
+  return label;
 }

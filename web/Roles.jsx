@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ROLES } from '../shared/catalog.js';
-import { api, matchesRole, money } from './lib.js';
+import { ROLES, cleanLabel } from '../shared/catalog.js';
+import { allRoles, api, matchesRole, money } from './lib.js';
 import { OFFICIAL, officialSource } from './official.js';
 import { Page } from './parts.jsx';
 
@@ -10,7 +10,7 @@ const SOURCES = {
   mof: ['מגזר ציבורי', 'avg', 'ממוצע ברוטו לחודש, בחישוב למשרה מלאה. השנים שונות בין השורות, ולכן ההשוואה ביניהן מקורבת.'],
 };
 
-export default function Roles({ onPick }) {
+export default function Roles({ onPick, onAdd }) {
   const [src, setSrc] = useState('cbs');
   const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
@@ -26,7 +26,8 @@ export default function Roles({ onPick }) {
   const rows = listed(src).sort((a, b) => OFFICIAL[b.id][field] - OFFICIAL[a.id][field]);
   const max = OFFICIAL[rows[0].id][field];
   const shown = rows.filter(match);
-  const elsewhere = query ? ROLES.filter((r) => match(r) && OFFICIAL[r.id]?.src !== src) : ROLES.filter((r) => !OFFICIAL[r.id]);
+  const elsewhere = query ? allRoles().filter((r) => match(r) && OFFICIAL[r.id]?.src !== src) : allRoles().filter((r) => !OFFICIAL[r.id]);
+  const missing = onAdd && !shown.length && !elsewhere.length && cleanLabel(query);
 
   return (
     <Page title="כל המקצועות" lead="מהגבוה לנמוך, לפי נתונים רשמיים. לוחצים על תפקיד כדי לראות עוד."
@@ -48,6 +49,7 @@ export default function Roles({ onPick }) {
           );
         })}
         {!shown.length && <p className="who">{elsewhere.length ? 'לא ברשימה הזו, אבל נמצא למטה.' : 'אין מקצוע כזה. אפשר לנסות מילה אחרת.'}</p>}
+        {missing && <button type="button" className="btn accent start" onClick={() => onAdd(missing)}>להוסיף את “{missing}” עם השכר שלי</button>}
       </div>
       {!all && !query && shown.length > 15 && <button type="button" className="ghost" onClick={() => setAll(true)}>עוד {shown.length - 15} מקצועות</button>}
       <p className="source">{about} מקור: {officialSource({ src })}.</p>

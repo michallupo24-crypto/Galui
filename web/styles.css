@@ -40,7 +40,7 @@ button:disabled { cursor: default; opacity: .6; }
 .btn.primary, .btn.accent { border-radius: var(--r-m); padding: 14px 28px; font: 400 19px/1.4 var(--display); }
 .btn.primary { background: var(--ink); color: var(--card); }
 .btn.accent { background: var(--orange); color: var(--ink); }
-.btn.faint { opacity: .5; }
+.btn.accent.faint { background: #833c29; color: var(--card); }
 .start { align-self: flex-start; }
 .link { background: none; padding: 0; font-weight: 600; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
 .link.danger { color: var(--danger); }
@@ -243,7 +243,7 @@ h1 { font: 400 clamp(44px, 7vw, 92px)/1 var(--display); letter-spacing: -.02em; 
 
 /* ---------- Reports on the axis ---------- */
 .chart { position: relative; user-select: none; margin-top: 16px; }
-.stage .muted { color: var(--dim); }
+.stage .muted { color: var(--dim); } .stage .tray .muted { color: var(--muted); }
 
 /* ---------- Paper ---------- */
 .breakdown, .official { display: flex; flex-direction: column; gap: 14px; }
@@ -389,3 +389,10 @@ html { scroll-padding-top: 130px; }
 @media (min-width: 1000px) { .home-read h1 { white-space: nowrap; } .guessing h1 { white-space: normal; } }
 @media (max-width: 759px) { .demo { position: static; } .demo ~ .top { top: 0; } .stage { padding-top: 4px; } .modes { margin-bottom: 6px; } .toast { top: 70px; } }
 @media (pointer: coarse) { .link { padding-block: 10px; } .password button { min-height: 40px; } .round { width: 44px; height: 44px; } }
+
+/* ---------- The owner's desk ---------- */
+.desk { display: flex; flex-direction: column; gap: 48px; } .desk > section { display: flex; flex-direction: column; gap: 10px; }
+.desk-row { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; flex-wrap: wrap; } .desk-row b { font: 400 22px var(--display); }
+.desk > section > .desk-row, .desk-group { padding: 14px 0; border-bottom: 2px solid var(--line); } .desk-group { display: flex; flex-direction: column; gap: 12px; }
+.desk-form { display: flex; gap: 10px; flex-wrap: wrap; } .desk-form .field { flex: 1 1 200px; width: auto; padding-block: 10px; font-size: 16px; background: var(--card); color: inherit; font-family: inherit; }
+.mistake { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }

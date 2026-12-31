@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { DIMS, OPTIONS, ROLE_GROUPS } from '../shared/catalog.js';
-import { DIM_LABEL, label, matchesRole, shortLabel } from './lib.js';
+import { DIMS, OPTIONS, cleanLabel } from '../shared/catalog.js';
+import { DIM_LABEL, allRoles, label, matchesRole, roleGroups, shortLabel } from './lib.js';
 
 const COLORS = [['#ee6136', '#17161b'], ['#fffefb', '#17161b'], ['#f7c3ae', '#17161b'], ['#8f8579', '#17161b']];
 /** The ball that belongs to a handle. */
@@ -71,6 +71,7 @@ export function ReportSentence({ values, open, setOpen, pick }) {
   const text = (k) => {
     if (values[k] === '-') return 'בלי לציין אזור';
     if (!values[k]) return EMPTY[k];
+    if (k === 'role' && values.role === 'new') return values.newRole;
     return k === 'reg' ? inRegion(values[k]) : k === 'sen' ? `${shortLabel(k, values[k])} ותק` : label(k, values[k]);
   };
   const tray = useTray(open, setOpen);
@@ -79,7 +80,7 @@ export function ReportSentence({ values, open, setOpen, pick }) {
       <div className="sentence">
         {['role', ...DIMS].map((k) => <span key={k}>{REPORT_WORDS[k]} <Blank id={k} name={DIM_LABEL[k]} text={text(k)} set={!!values[k]} open={open === k} onClick={() => setOpen(open === k ? null : k)} /> </span>)}
       </div>
-      {open === 'role' && <RoleTray value={values.role} close={() => setOpen(null)} pick={(id) => pick('role', id)} />}
+      {open === 'role' && <RoleTray value={values.role} close={() => setOpen(null)} pick={(id) => pick('role', id)} add={(name) => pick('role', 'new', name)} />}
       {open && open !== 'role' && (
         <section className="tray" tabIndex={-1} key={open} aria-label={DIM_LABEL[open]}>
           <div className="row between"><h2 className="tray-title">{DIM_LABEL[open]}</h2><Close onClick={() => setOpen(null)} /></div>
@@ -94,28 +95,31 @@ const Chip = ({ on, onClick, children }) => <button type="button" className="chi
 const Close = ({ onClick }) => <button type="button" className="round" aria-label="סגירה" onClick={onClick}>✕</button>;
 
 const COMMON = ['be', 'ns', 'tc', 'ss', 'oc', 'el', 'td', 'ac', 'mk', 'cl'];
-export function RoleTray({ value, close, pick, exclude = [] }) {
+/** add: given where a missing role may be added by name. */
+export function RoleTray({ value, close, pick, add, exclude = [] }) {
   const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
   const words = q.trim();
   const allowed = (o) => !exclude.includes(o.id);
-  const groups = ROLE_GROUPS.map((x) => ({ ...x, roles: x.roles.filter((o) => allowed(o) && matchesRole(o, words)) })).filter((x) => x.roles.length);
+  const groups = roleGroups().map((x) => ({ ...x, roles: x.roles.filter((o) => allowed(o) && matchesRole(o, words)) })).filter((x) => x.roles.length);
+  const fresh = add && !groups.some((x) => x.roles.some((o) => o.l.replace('\u200f', '') === words)) && cleanLabel(words);
   const chip = (o) => <Chip key={o.id} on={value === o.id} onClick={() => pick(o.id)}>{o.l}</Chip>;
   return (
     <section className="tray" tabIndex={-1} aria-label="תפקיד">
       <div className="row nowrap">
         <input className="tray-search" type="search" value={q} autoFocus={window.matchMedia('(pointer: fine)').matches} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש תפקיד" aria-label="חיפוש תפקיד"
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (words && groups.length) pick(groups[0].roles[0].id); } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (words && groups.length) pick(groups[0].roles[0].id); else if (fresh) add(fresh); } }} />
         <Close onClick={close} />
       </div>
       {!words && !all ? (
-        <div className="wrap">{COMMON.map((id) => OPTIONS.role.find((o) => o.id === id)).filter(allowed).map(chip)}<button type="button" className="chip more" onClick={() => setAll(true)}>כל {OPTIONS.role.length} התפקידים</button></div>
+        <div className="wrap">{COMMON.map((id) => OPTIONS.role.find((o) => o.id === id)).filter(allowed).map(chip)}<button type="button" className="chip more" onClick={() => setAll(true)}>כל {allRoles().length} התפקידים</button></div>
       ) : (
         <div className="role-groups">
           {groups.map((x) => <div key={x.g}><h3>{x.g}</h3><div className="wrap">{x.roles.map(chip)}</div></div>)}
-          {!groups.length && <span className="muted">אין תפקיד כזה ברשימה. אפשר לנסות מילה אחרת, או לבחור את הקרוב ביותר.</span>}
+          {!groups.length && <span className="muted">{!add ? 'אין תפקיד כזה ברשימה. אפשר לנסות מילה אחרת.' : fresh ? 'אין תפקיד כזה ברשימה, אבל אפשר להוסיף אותו.' : 'כותבים רק שם של מקצוע, עד 40 תווים, בלי מספרים ארוכים או קישורים.'}</span>}
         </div>
       )}
+      {fresh ? <div className="wrap"><button type="button" className="btn accent" onClick={() => add(fresh)}>להוסיף “{fresh}” כמקצוע חדש</button></div> : add && !words && <p className="small muted">המקצוע שלך לא כאן? מקלידים אותו בחיפוש ומוסיפים.</p>}
     </section>
   );
 }

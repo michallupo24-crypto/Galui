@@ -17,5 +17,5 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'], launchOptions } },
   ],
   // A fresh in-memory database with the demo data for every run.
-  webServer: { command: 'node server/index.js', port: PORT, env: { PORT: String(PORT), GALUI_DEMO: '1', DATABASE_URL: ':memory:', SIGNUPS_PER_DAY: '100' } },
+  webServer: { command: 'node server/index.js', port: PORT, env: { PORT: String(PORT), GALUI_DEMO: '1', DATABASE_URL: ':memory:', SIGNUPS_PER_DAY: '100', ADMIN_KEY: 'only-for-tests-0123456789' } },
 });

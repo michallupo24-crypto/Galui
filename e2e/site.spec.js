@@ -269,3 +269,60 @@ test('the home link always leads to the first mode, and Back walks through the m
   await page.getByRole('link', { name: 'בית', exact: true }).first().click();
   await expect(button(page, 'להכיר')).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('a wage below the adult minimum: a note about youth, without a button', async ({ page }) => {
+  await page.goto('/report');
+  const salary = page.getByLabel('שכר ברוטו');
+  const note = page.locator('.earn .note[role=status]');
+  await button(page, 'לשעה').click();
+  for (const [amount, text] of [['20', 'גם לבני נוער'], ['27', 'רק לבני נוער, עד גיל 16'], ['32', 'רק לבני נוער, עד גיל 18']]) {
+    await salary.fill(amount);
+    await expect(note).toContainText(text);
+  }
+  await healthy(page);
+  await salary.fill('36');
+  await expect(note).not.toContainText('נוער');
+});
+
+test('a missing role is added by name, waits, and opens to all once approved', async ({ page, browser, isMobile }) => {
+  const name = isMobile ? 'מאלף דולפינים' : 'מאלפת אריות';
+  await page.goto('/report');
+  await page.getByRole('button', { name: /^תפקיד:/ }).click();
+  await page.getByLabel('חיפוש תפקיד').fill(name);
+  await healthy(page);
+  await button(page, `להוסיף “${name}” כמקצוע חדש`).click();
+  await button(page, '3–4 שנים').click();
+  await button(page, 'תואר ראשון').click();
+  await button(page, 'לא רוצה לציין').click();
+  await page.getByLabel('שכר ברוטו').fill('12000');
+  await button(page, 'המשך').click();
+  await page.getByLabel('סיסמה', { exact: true }).fill(PASSWORD);
+  await page.getByRole('checkbox').check();
+  await button(page, 'לראות כמה מרוויחים').click();
+  await expect(page.locator('.stage')).toContainText('מחכה לאישור');
+  await expect(page.locator('.stage')).toContainText(name);
+  await healthy(page);
+
+  const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const admin = await context.newPage();
+  await admin.goto('/admin');
+  await admin.getByLabel('מפתח ניהול').fill('only-for-tests-0123456789');
+  await button(admin, 'כניסה').click();
+  const row = admin.locator('.desk-group', { has: admin.getByLabel(`שם המקצוע, ${name}`) });
+  await healthy(admin);
+  await row.getByLabel(`תחום, ${name}`).selectOption({ index: 1 });
+  await row.getByRole('button', { name: 'אישור' }).click();
+  await expect(admin.getByRole('status')).toContainText('מאושר');
+  await admin.goto('/roles');
+  await admin.getByLabel('חיפוש מקצוע').fill(name);
+  await expect(button(admin, name)).toBeVisible();
+  await context.close();
+});
+
+test('a mistake is reported in one tap', async ({ page }) => {
+  await page.goto('/search?role=tc');
+  await button(page, 'משהו כאן לא נכון?').click();
+  await healthy(page);
+  await button(page, 'השכר נראה גבוה מדי').click();
+  await expect(page.locator('.toast')).toContainText('תודה');
+});

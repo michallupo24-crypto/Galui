@@ -56,6 +56,27 @@ CREATE TABLE IF NOT EXISTS galui.attempts (
   key TEXT PRIMARY KEY, n INTEGER NOT NULL, until DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attempts_until ON galui.attempts(until);
+-- Set by the owner: left out of the figures; looked at and fine.
+ALTER TABLE galui.reports ADD COLUMN IF NOT EXISTS excluded BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE galui.reports ADD COLUMN IF NOT EXISTS checked BOOLEAN NOT NULL DEFAULT false;
+-- Roles added by people. Reports refer to them as c<id>. Hidden from others until approved.
+CREATE TABLE IF NOT EXISTS galui.custom_roles (
+  id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  label TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+  grp TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending', -- pending, approved, rejected, merged
+  merged_into TEXT
+);
+-- Mistakes reported by visitors: a role and a kind, nothing about who reported.
+CREATE TABLE IF NOT EXISTS galui.flags (
+  id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  role TEXT NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, done BOOLEAN NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS flags_open ON galui.flags(role, kind) WHERE NOT done;
+-- What the owner did.
+CREATE TABLE IF NOT EXISTS galui.audit (
+  id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, day INTEGER NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL
+);
 ALTER TABLE galui.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE galui.recovery_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE galui.sessions ENABLE ROW LEVEL SECURITY;
@@ -63,5 +84,8 @@ ALTER TABLE galui.jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE galui.reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE galui.published ENABLE ROW LEVEL SECURITY;
 ALTER TABLE galui.attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE galui.custom_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE galui.flags ENABLE ROW LEVEL SECURITY;
+ALTER TABLE galui.audit ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON SCHEMA galui FROM PUBLIC;
 `;

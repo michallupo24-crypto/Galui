@@ -11,11 +11,11 @@ const quantile = (sorted, p) => {
 const today = (now) => Math.floor(now / (24 * 3600 * 1000));
 const readPublished = (q, role) => q('SELECT * FROM galui.published WHERE role = $1', [role]);
 const readCurrent = (q, role, { now, demo }) => q(`
-  SELECT DISTINCT ON (r.job_id) r.id AS report_id, r.job_id, r.role, r.sen, r.edu, r.reg, r.gender, r.monthly
+  SELECT DISTINCT ON (r.job_id) r.id AS report_id, r.job_id, r.role, r.sen, r.edu, r.reg, r.gender, r.monthly, r.excluded
   FROM galui.reports r JOIN galui.jobs j ON j.id = r.job_id
   WHERE r.publish_day <= $2 AND (NOT j.demo OR $3)
     AND r.job_id IN (SELECT job_id FROM galui.reports WHERE role = $1)
-  ORDER BY r.job_id, r.id DESC`, [role, today(now), demo]).then((rows) => rows.filter((r) => r.role === role));
+  ORDER BY r.job_id, r.id DESC`, [role, today(now), demo]).then((rows) => rows.filter((r) => r.role === role && !r.excluded));
 
 /** How many jobs differ between what is shown and what could be. */
 function changes(shown, current) {

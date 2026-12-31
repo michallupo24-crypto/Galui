@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Market from './Market.jsx';
 import Pile, { JOBS, job } from './Pile.jsx';
-import { MoneyInput, money, useCountUp } from './lib.js';
+import { MoneyInput, money, useCountUp, wageNote } from './lib.js';
 import { OFFICIAL, officialScope, officialSource } from './official.js';
 import { still } from './swarm.js';
 
@@ -133,6 +133,6 @@ function useMe({ amount, setAmount, member, onContribute }) {
     classOf: (j) => (n && j.value < n ? '' : 'dim'),
     hero: { value, held: !n, mood: 'glad' },
     slider: { value, step: 100, label: 'השכר שלי על הסרגל', onChange: (v) => setAmount(String(v)) },
-    under: <><p>{below > 0 && below < JOBS.length && n ? `הנתונים מ-${SOURCE.year} וכוללים משרות חלקיות, ומאז השכר במשק עלה. ההשוואה מקורבת.` : n ? 'הסכום מחוץ לטווח של המקצועות כאן.' : 'מה שמקלידים כאן לא נשמר ולא נשלח.'}</p>{!member && <button type="button" className="btn accent" onClick={() => onContribute({ salary: n })}>להשוות לאנשים כמוני</button>}</>,
+    under: <><p>{wageNote(n, 'month') || (below > 0 && below < JOBS.length && n ? `הנתונים מ-${SOURCE.year} וכוללים משרות חלקיות, ומאז השכר במשק עלה. ההשוואה מקורבת.` : n ? 'הסכום מחוץ לטווח של המקצועות כאן.' : 'מה שמקלידים כאן לא נשמר ולא נשלח.')}</p>{!member && <button type="button" className="btn accent" onClick={() => onContribute({ salary: n })}>להשוות לאנשים כמוני</button>}</>,
   };
 }

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { GENDERS, MIN_PER_GENDER, MONTHLY_MAX, MONTHLY_MIN, toMonthly } from '../shared/catalog.js';
 import { minWageFor } from '../shared/minwage.js';
-import { DIM_LABEL, MoneyInput, api, exact, money } from './lib.js';
+import { DIM_LABEL, MoneyInput, api, money, wageNote } from './lib.js';
+import { OFFICIAL } from './official.js';
 import { Alert, ReportSentence } from './parts.jsx';
 
-export const BLANK = { role: '', sen: '', edu: '', reg: '', gender: '', salary: '', period: 'month' };
+export const BLANK = { role: '', newRole: '', sen: '', edu: '', reg: '', gender: '', salary: '', period: 'month' };
 export const toReport = (f) => ({ ...f, reg: f.reg === '-' ? '' : f.reg, salary: Number(f.salary) });
 const REQUIRED = ['role', 'sen', 'edu'];
 const HEAD = {
@@ -26,16 +27,18 @@ export default function Contribute({ demo, mode, form, setForm, onNext, onBack }
   const done = [...REQUIRED.map((k) => !!form[k]), amount > 0];
   const count = done.filter(Boolean).length;
   const monthly = toMonthly(amount, form.period);
+  const official = OFFICIAL[form.role]?.med ?? OFFICIAL[form.role]?.avg;
+  const unusual = monthly > 100000 || (official && (monthly > official * 4 || monthly * 4 < official));
 
   const set = (patch) => { setForm({ ...form, ...patch }); setErr(null); };
-  const pick = (k, v) => { set({ [k]: v }); setOpen(nextOpen({ ...form, [k]: v })); };
+  const pick = (k, v, newRole = '') => { set({ [k]: v, ...(k === 'role' && { newRole }) }); setOpen(nextOpen({ ...form, [k]: v })); };
   const submit = async (e) => {
     e.preventDefault();
     const missing = REQUIRED.find((k) => !form[k]);
     if (missing) { setOpen(missing); setErr({ at: 'who', text: `חסר פרט: ${DIM_LABEL[missing]}.` }); return; }
     const wrong = !(amount > 0) ? 'חסר שכר.' : monthly < MONTHLY_MIN ? 'הסכום נמוך מדי לשכר חודשי. כדאי לבדוק אותו, או לעבור לשכר לשעה.' : monthly > MONTHLY_MAX ? 'הסכום גבוה מדי. כדאי לבדוק אותו ואת התקופה.'
-      : monthly > 100000 && sure !== amount ? `${money(monthly)} לחודש? אם הסכום נכון, לוחצים שוב.` : '';
-    if (wrong) { if (monthly > 100000) setSure(amount); setErr({ at: 'pay', text: wrong }); document.querySelector('.amount input').focus(); return; }
+      : unusual && sure !== amount ? `${money(monthly)} לחודש?${official ? ` הנתון הרשמי לתפקיד הזה הוא ${money(official)}.` : ''} אם הסכום נכון, לוחצים שוב.` : '';
+    if (wrong) { if (unusual) setSure(amount); setErr({ at: 'pay', text: wrong }); document.querySelector('.amount input').focus(); return; }
     setBusy(true);
     try { await onNext(toReport(form)); } catch (x) { setErr({ at: 'end', text: x.message }); setBusy(false); }
   };
@@ -43,9 +46,8 @@ export default function Contribute({ demo, mode, form, setForm, onNext, onBack }
   const isLeast = amount === least;
   // Someone on minimum wage stays on it when switching between month, year and hour.
   const setPeriod = (period) => set({ period, ...(isLeast && { salary: String(minWageFor(period)) }) });
-  const below = amount > 0 && amount < least;
-  const hint = below && form.period === 'hour' ? `פחות משכר המינימום לשעה, ${exact(least)}. כדאי לבדוק את הסכום.`
-    : below ? `פחות משכר המינימום למשרה מלאה, ${exact(least)}. אם המשרה חלקית, עדיף להזין שכר לשעה, כדי שההשוואה תהיה הוגנת.`
+  const low = wageNote(amount, form.period);
+  const hint = low ? low
     : form.period !== 'month' && amount > 0 ? `כ-${money(Math.round(monthly / 50) * 50)} לחודש במשרה מלאה`
     : 'ברוטו: הסכום המלא לפני ניכויים, כמו בשורה הראשונה בתלוש.';
 
@@ -56,7 +58,8 @@ export default function Contribute({ demo, mode, form, setForm, onNext, onBack }
         <h1 className="small-title" tabIndex={-1}>{title}</h1>
         <ReportSentence values={form} open={open} setOpen={setOpen} pick={pick} />
         <Alert>{err?.at === 'who' && err.text}</Alert>
-        {mode === 'new' && counts && form.role && !counts[form.role] && <p className="note">בתפקיד הזה עוד אין מספיק דיווחים. בינתיים רואים את השכר שלך מול הנתון הרשמי, ונפתחים כל התפקידים שיש בהם מספיק דיווחים.</p>}
+        {form.role === 'new' && <p className="note">מקצוע חדש. השכר נשמר כבר עכשיו, והמקצוע מופיע לאחרים אחרי אישור.</p>}
+        {mode === 'new' && counts && form.role && form.role !== 'new' && !counts[form.role] && <p className="note">בתפקיד הזה עוד אין מספיק דיווחים. בינתיים רואים את השכר שלך מול הנתון הרשמי, ונפתחים כל התפקידים שיש בהם מספיק דיווחים.</p>}
         <div className="earn">
           <span className="sentence">ומרוויח/ה, ברוטו</span>
           <div className="amount" dir="ltr"><span>₪</span>
@@ -65,7 +68,7 @@ export default function Contribute({ demo, mode, form, setForm, onNext, onBack }
           <div className="wrap"><div className="segments dark">{[['month', 'לחודש'], ['year', 'לשנה'], ['hour', 'לשעה']].map(([v, l]) => <button type="button" key={v} aria-pressed={form.period === v} onClick={() => setPeriod(v)}>{l}</button>)}</div>
             <button type="button" className="least" aria-pressed={isLeast} onClick={() => set({ salary: isLeast ? '' : String(least) })}>שכר מינימום</button></div>
           {demo && <strong className="note hot">זו הדגמה. אפשר להזין סכום לדוגמה.</strong>}
-          <span className={`note ${below ? 'warn' : ''}`} role="status">{hint}</span>
+          <span className={`note ${low ? 'warn' : ''}`} role="status">{hint}</span>
         </div>
         <fieldset className="gender">
           <legend>מגדר, לא חובה</legend>

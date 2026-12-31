@@ -1,10 +1,20 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { OPTIONS, WORDS } from '../shared/catalog.js';
+import { OPTIONS, ROLE_GROUPS, WORDS } from '../shared/catalog.js';
+import { legalUntilAge, minWageFor, youthFloor } from '../shared/minwage.js';
 
 export const DIM_LABEL = { role: 'תפקיד', sen: 'ותק', edu: 'השכלה', reg: 'אזור' };
 export const ALL_LABEL = { sen: 'כל ותק', edu: 'כל השכלה', reg: 'כל הארץ' };
 
-const option = (dim, id) => OPTIONS[dim].find((o) => o.id === id);
+// Roles people added: approved ones, and this person's own. They come with every answer about the account.
+let added = [];
+export const setAddedRoles = (list) => { added = list ?? []; };
+export const allRoles = () => [...OPTIONS.role, ...added.filter((r) => r.status === 'approved')];
+export const roleStatus = (id) => added.find((r) => r.id === id)?.status;
+export const roleGroups = () => [...ROLE_GROUPS.map((x) => ({ ...x, roles: [...x.roles, ...added.filter((r) => r.status === 'approved' && r.g === x.g)] }))];
+const known = (dim) => (dim === 'role' ? [...OPTIONS.role, ...added] : OPTIONS[dim]);
+export const isRole = (id) => known('role').some((o) => o.id === id);
+
+const option = (dim, id) => known(dim).find((o) => o.id === id);
 export const label = (dim, id) => option(dim, id)?.l ?? '';
 export const shortLabel = (dim, id) => option(dim, id)?.t ?? label(dim, id);
 
@@ -47,12 +57,23 @@ export function fetchStats(filters) {
 export const filterQuery = (f) => `?${new URLSearchParams(Object.keys(OPTIONS).filter((d) => f[d]).map((d) => [d, f[d]]))}`;
 export function filtersFromUrl() {
   const q = new URLSearchParams(window.location.search);
-  const valid = (d) => (OPTIONS[d].some((o) => o.id === q.get(d)) ? q.get(d) : '');
+  const valid = (d) => (known(d).some((o) => o.id === q.get(d)) ? q.get(d) : '');
   if (!valid('role')) return null;
   const filters = { role: valid('role'), sen: '', edu: '', reg: '' };
   const one = ['sen', 'edu', 'reg'].find(valid); // the server allows one at a time
   if (one) filters[one] = valid(one);
   return filters;
+}
+
+/** What to say under a wage below the adult minimum; empty when there is nothing to say. */
+export function wageNote(amount, period) {
+  const least = minWageFor(period);
+  if (!(amount > 0) || amount >= least) return '';
+  const per = { hour: ' לשעה', month: ' לחודש במשרה מלאה', year: ' לשנה במשרה מלאה' }[period];
+  const part = period === 'hour' ? '' : ' ואם זו משרה חלקית, עדיף להזין שכר לשעה.';
+  const age = legalUntilAge(amount, period);
+  return age ? `פחות משכר המינימום לבוגרים, ${exact(least)}${per}. סכום כזה חוקי רק לבני נוער, עד גיל ${age}.${part}`
+    : `פחות משכר המינימום, גם לבני נוער (מ-${exact(youthFloor(period))}${per}). כדאי לבדוק את הסכום.${part}`;
 }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;

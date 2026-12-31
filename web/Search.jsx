@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { DIMS, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
+import { DIMS, FLAG_KINDS, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
 import Pile from './Pile.jsx';
-import { DIM_LABEL, api, fetchStats, label, money, rounded, useCountUp, useWidth } from './lib.js';
+import { DIM_LABEL, api, fetchStats, label, money, roleStatus, rounded, useCountUp, useWidth } from './lib.js';
 import { GENDER_GAP_URL, OFFICIAL, officialGap, officialScope, officialSource } from './official.js';
 import { Alert, SearchSentence } from './parts.jsx';
 
@@ -67,8 +67,28 @@ export default function Search({ demo, filters, setFilters, chosen, jobs, member
       {!err && s && <div className="in below">
         {data.base.breakdown && <Breakdown s={data.base} shown={shown} pick={pick} />}
         <Official role={shown.role} />
+        <Mistake key={shown.role} role={shown.role} say={say} />
       </div>}
     </main>
+  );
+}
+
+/** "Something here is wrong": one tap, no free text, nothing about who reported. */
+function Mistake({ role, say }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (roleStatus(role) && roleStatus(role) !== 'approved') return null;
+  const send = async (kind) => {
+    setBusy(true);
+    try { await api('POST', '/flags', { role, kind }); say('תודה. נבדוק את זה.'); setOpen(false); } catch (e) { say(e.message); }
+    setBusy(false);
+  };
+  const kinds = (about) => <div className="wrap">{FLAG_KINDS.filter((k) => k.about === about && (k.id !== 'official' || OFFICIAL[role])).map((k) => <button type="button" key={k.id} className="btn white" disabled={busy} onClick={() => send(k.id)}>{k.l}</button>)}</div>;
+  return (
+    <section className="mistake">
+      <button type="button" className="link start" aria-expanded={open} onClick={() => setOpen(!open)}>משהו כאן לא נכון?</button>
+      {open && <><h2 className="h3">במקצוע “{label('role', role)}”</h2>{kinds('role')}<h2 className="h3">בשכר</h2>{kinds('pay')}</>}
+    </section>
   );
 }
 
@@ -120,7 +140,7 @@ function Alone({ role, mine, pick }) {
     <>
       <div className="read">
         <div><p className="who big">{!o ? 'הדיווח הראשון שלך נשמר' : gap === 0 ? 'בדיוק הנתון הרשמי' : <>{gap > 0 ? 'גבוה' : 'נמוך'} ב-<span className="hot" dir="ltr">{money(Math.abs(gap))}</span> מה{o.med ? 'חציון' : 'ממוצע'} הרשמי</>}</p>
-          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. הוא ישן יותר ומתאר אוכלוסייה אחרת, ולכן ההשוואה מקורבת. `}כשיצטברו {MIN_REPORTS} דיווחים בתפקיד הזה, הם ייפתחו כאן.</p></div>
+          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. הוא ישן יותר ומתאר אוכלוסייה אחרת, ולכן ההשוואה מקורבת. `}{{ pending: 'המקצוע מחכה לאישור, ואחריו יופיע גם לאחרים. ', rejected: 'המקצוע לא אושר. אפשר לעדכן את הדיווח ולבחור מקצוע אחר. ' }[roleStatus(role)]}{roleStatus(role) !== 'rejected' && `כשיצטברו ${MIN_REPORTS} דיווחים בתפקיד הזה, הם ייפתחו כאן.`}</p></div>
         <div className="figure" dir="ltr"><i>₪</i>{mine.monthly.toLocaleString('he-IL')}</div>
       </div>
       {o?.src === 'cbs' && <Pile classOf={(j) => (j.id === (role === 'fe' ? 'be' : role) ? '' : 'dim')} hero={{ value: mine.monthly, mood: 'glad' }} />}

@@ -3,8 +3,10 @@ import { existsSync } from 'node:fs';
 import { randomBytes, randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  CODE_COUNT, CODE_RE, DIMS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, band, isHandle, passwordScore, toMonthly,
+  CODE_COUNT, CODE_RE, DIMS, FLAG_KINDS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, band, isHandle, passwordScore, toMonthly,
 } from '../shared/catalog.js';
+import { adminRouter } from './admin.js';
+import { isLive, resolveRole, visibleRoles } from './roles.js';
 import { combinationStats, peerFilters, publishedRows } from './stats.js';
 import {
   addressKey, attempts, cookieName, cookieOptions, createSession, dropSession, limiter, newSalt, same, sessionToken, sessionUser, slowHash,
@@ -21,7 +23,7 @@ const isOption = (dim, id) => OPTIONS[dim].some((o) => o.id === id);
 
 function parseReport(b) {
   const r = b && typeof b === 'object' ? b : {};
-  if (!isOption('role', r.role)) throw bad('נשאר לבחור תפקיד.');
+  if (typeof r.role !== 'string' || !r.role) throw bad('נשאר לבחור תפקיד.');
   if (!isOption('sen', r.sen)) throw bad('נשאר לבחור ותק.');
   if (!isOption('edu', r.edu)) throw bad('נשאר לבחור השכלה.');
   const reg = r.reg || '';
@@ -32,7 +34,7 @@ function parseReport(b) {
   if (typeof r.salary !== 'number' || Math.round(r.salary * 100) / 100 !== r.salary) throw bad('נשאר להזין את השכר.');
   const monthly = Math.round(toMonthly(r.salary, r.period));
   if (monthly < MONTHLY_MIN || monthly > MONTHLY_MAX) throw bad('הסכום לא נראה כמו שכר חודשי ברוטו. כדאי לבדוק את הסכום ואת התקופה.');
-  return { role: r.role, sen: r.sen, edu: r.edu, reg, gender, salary: r.salary, period: r.period, monthly };
+  return { role: r.role, newRole: r.newRole, sen: r.sen, edu: r.edu, reg, gender, salary: r.salary, period: r.period, monthly };
 }
 function parsePassword(p) {
   if (typeof p !== 'string' || p.length > 200 || passwordScore(p) < 2) throw bad('הסיסמה חלשה מדי. לפחות 8 תווים, עם מספר או סימן.');
@@ -44,7 +46,7 @@ function parseCodes(c) {
   return c;
 }
 
-export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, signupsPerDay = 5, secret = randomBytes(32), clock = Date.now }) {
+export function createApp({ db, demo = false, secureCookies = false, trustProxy = 0, distDir, signupsPerDay = 5, adminKey, secret = randomBytes(32), clock = Date.now }) {
   const app = express();
   const COOKIE = cookieName(secureCookies);
   app.disable('x-powered-by');
@@ -80,7 +82,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
 
   const counted = attempts(db.q, secret);
   const reads = limiter(300, MINUTE);
-  const LIMITS = { signup: [signupsPerDay, DAY], loginIp: [30, 15 * MINUTE], loginHandle: [10, 15 * MINUTE], recoverHandle: [10, 15 * MINUTE], confirm: [10, 15 * MINUTE], write: [30, 60 * MINUTE] };
+  const LIMITS = { signup: [signupsPerDay, DAY], loginIp: [30, 15 * MINUTE], loginHandle: [10, 15 * MINUTE], recoverHandle: [10, 15 * MINUTE], confirm: [10, 15 * MINUTE], write: [30, 60 * MINUTE], flag: [10, DAY], admin: [8, 15 * MINUTE] };
   const tooMany = () => new HttpError(429, 'too_many', 'יותר מדי ניסיונות. אפשר לנסות שוב מאוחר יותר.');
   const limit = async (name, what) => { if (!(await counted.take(name, what, ...LIMITS[name], clock()))) throw tooMany(); };
   const limitReads = (req) => { if (!reads(address(req), clock())) throw tooMany(); };
@@ -89,6 +91,12 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   const startSession = async (res, userId) => res.cookie(COOKIE, await createSession(db.q, userId, clock()), cookieOptions(secureCookies));
   const month = () => new Date(clock()).toISOString().slice(0, 7);
 
+  // Settles which role a report belongs to; a name nobody has used yet becomes a new one, waiting for approval.
+  const placed = async (q, report, userId) => {
+    const role = await resolveRole(q, report, userId);
+    if (!role) throw bad(report.role === 'new' ? 'שם המקצוע לא תקין. כותבים רק שם של מקצוע, עד 40 תווים, בלי מספרים ארוכים או קישורים.' : 'התפקיד לא מוכר.', 'role');
+    return { ...report, role };
+  };
   const jobsOf = async (q, userId) => {
     const rows = await q(`SELECT r.*, EXISTS (SELECT 1 FROM galui.published p WHERE p.report_id = r.id) AS published
       FROM galui.jobs j JOIN galui.reports r ON r.job_id = j.id WHERE j.user_id = $1 ORDER BY j.id, r.id DESC`, [userId]);
@@ -96,13 +104,14 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     for (const r of rows) {
       const { job_id: id, role, sen, edu, reg, gender, salary, period, monthly, created_month: month } = r;
       if (jobs.has(id)) jobs.get(id).history.push({ role, monthly, month });
-      else jobs.set(id, { id, role, sen, edu, reg, gender, salary, period, monthly, month, pending: !r.published, history: [] });
+      else jobs.set(id, { id, role, sen, edu, reg, gender, salary, period, monthly, month, pending: !r.published, excluded: r.excluded, history: [] });
     }
     return [...jobs.values()];
   };
   const profile = async (user) => ({
     user: { handle: user.handle, since: user.created_month },
-    jobs: await Promise.all((await jobsOf(db.q, user.id)).map(async (j) => ({ ...j, peers: peerFilters(await publishedRows(db, j.role, { now: clock(), demo }), j) }))),
+    jobs: await Promise.all((await jobsOf(db.q, user.id)).map(async (j) => ({ ...j, peers: (await isLive(db.q, j.role)) ? peerFilters(await publishedRows(db, j.role, { now: clock(), demo }), j) : null }))),
+    roles: await visibleRoles(db.q, user.id),
     demo,
   });
 
@@ -133,7 +142,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     await dropAllSessions(q, userId);
   };
 
-  api.get('/me', async (req, res) => res.json(req.user ? await profile(req.user) : { user: null, jobs: [], demo }));
+  api.get('/me', async (req, res) => res.json(req.user ? await profile(req.user) : { user: null, jobs: [], roles: await visibleRoles(db.q), demo }));
 
   // Roughly how many reports each role has; roles below the minimum are left out.
   api.get('/roles', async (req, res) => {
@@ -145,7 +154,9 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   api.get('/stats', async (req, res) => {
     limitReads(req);
     const { role } = req.query;
-    if (!isOption('role', role)) throw bad('התפקיד לא מוכר.');
+    const live = await isLive(db.q, role);
+    // One's own role that is not approved yet has a page, only without figures.
+    if (!live && !(req.user && (await visibleRoles(db.q, req.user.id)).some((r) => r.id === role))) throw bad('התפקיד לא מוכר.');
     const filters = {};
     for (const d of DIMS) {
       filters[d] = req.query[d] || '';
@@ -153,7 +164,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
     }
     // One at a time: groups cut by two filters could be worked out from each other.
     if (DIMS.filter((d) => filters[d]).length > 1) throw bad('אפשר לסנן לפי דבר אחד בכל פעם.');
-    res.json(combinationStats(await publishedRows(db, role, { now: clock(), demo }), filters, !!req.user));
+    res.json(combinationStats(live ? await publishedRows(db, role, { now: clock(), demo }) : [], filters, !!req.user));
   });
 
   // An account always starts with a report: that is what unlocks the numbers.
@@ -172,7 +183,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (handle) DO NOTHING RETURNING *`, [handle, passSalt, passHash, codeSalt, month()]);
       if (!created) throw new HttpError(409, 'handle_taken', 'השם הזה כבר תפוס. הגרלנו לך שם חדש, וצריך לשמור אותו.');
       await storeCodes(q, created.id, codeHashes);
-      await addJob(q, created.id, report);
+      await addJob(q, created.id, await placed(q, report, created.id));
       return created;
     });
     await startSession(res, user.id);
@@ -250,8 +261,9 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
       await lockUser(q, req.user.id);
       const jobs = await jobsOf(q, req.user.id);
       if (jobs.length >= MAX_JOBS) throw bad(`אפשר לשמור עד ${MAX_JOBS} משרות.`, 'too_many_jobs');
-      assertRoleFree(jobs, report.role);
-      await addJob(q, req.user.id, report);
+      const settled = await placed(q, report, req.user.id);
+      assertRoleFree(jobs, settled.role);
+      await addJob(q, req.user.id, settled);
     });
     res.status(201).json(await profile(req.user));
   });
@@ -265,17 +277,29 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
       const jobs = await jobsOf(q, req.user.id);
       const job = jobs.find((j) => j.id === jobId);
       if (!job) throw new HttpError(404, 'not_found', 'המשרה לא נמצאה.');
-      assertRoleFree(jobs, report.role, jobId);
+      const settled = await placed(q, report, req.user.id);
+      assertRoleFree(jobs, settled.role, jobId);
       let day = randomPublishDay();
       // Still waiting: replace it. Already published: it stays in the figures until their next batch.
       if (job.pending) {
         const [last] = await q('DELETE FROM galui.reports WHERE id = (SELECT MAX(id) FROM galui.reports WHERE job_id = $1) RETURNING publish_day', [jobId]);
         day = last.publish_day;
       }
-      await insertReport(q, jobId, report, day);
+      await insertReport(q, jobId, settled, day);
     });
     res.json(await profile(req.user));
   });
+
+  // "Something here is wrong": a role and one of a few kinds.
+  api.post('/flags', async (req, res) => {
+    const { role, kind } = req.body;
+    if (!FLAG_KINDS.some((k) => k.id === kind) || typeof role !== 'string' || !(await isLive(db.q, role))) throw bad('הדיווח לא תקין.');
+    await limit('flag', address(req));
+    await db.q('INSERT INTO galui.flags (role, kind, day) VALUES ($1, $2, $3)', [role, kind, Math.floor(clock() / DAY)]);
+    res.status(201).json({ ok: true });
+  });
+
+  api.use('/admin', adminRouter({ db, key: adminKey, secure: secureCookies, clock, limit: (name, req) => limit(name, address(req)), HttpError }));
 
   api.post('/codes', auth, async (req, res) => {
     const codes = parseCodes(req.body.codes);

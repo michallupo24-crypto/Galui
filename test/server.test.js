@@ -5,8 +5,8 @@ import { openDb } from '../server/db.js';
 import { addressKey } from '../server/auth.js';
 import { seedDemo } from '../server/demo.js';
 import { combinationStats, genderMedians, histogram, peerFilters, visibleValues } from '../server/stats.js';
-import { DIMS, OPTIONS } from '../shared/catalog.js';
-import { MIN_WAGES, minWage, minWageFor } from '../shared/minwage.js';
+import { DIMS, OPTIONS, cleanLabel } from '../shared/catalog.js';
+import { MIN_WAGES, legalUntilAge, minWage, minWageFor, youthFloor } from '../shared/minwage.js';
 import { OFFICIAL } from '../web/official.js';
 import { ROLES, generateCodes, isHandle, randomHandle } from '../shared/catalog.js';
 
@@ -343,4 +343,102 @@ test('every table is locked for everyone but the server', async (t) => {
   assert.deepEqual(open, []);
   await db.q('CREATE ROLE anon');
   await assert.rejects(db.tx(async (q) => { await q('SET LOCAL ROLE anon'); await q('SELECT * FROM galui.reports'); }), /permission denied/);
+});
+
+test('youth wages: legal only up to an age', () => {
+  assert.deepEqual([youthFloor('hour'), youthFloor('month')], [26.07, 4510.7]);
+  assert.deepEqual([25, 26.07, 28, 31, 35.39].map((x) => legalUntilAge(x, 'hour')), [0, 16, 17, 18, 18]);
+  assert.deepEqual([4000, 4600, 4900, 5400].map((x) => legalUntilAge(x, 'month')), [0, 16, 17, 18]);
+});
+
+test('names of roles: tidy, and nothing that looks like contact details', () => {
+  assert.equal(cleanLabel('  בריסטה   בבית קפה '), 'בריסטה בבית קפה');
+  for (const x of ['א', '', 5, null, 'דנה 0521234567', 'www.site', 'a@b.co', 'שף <b>', 'x'.repeat(41), 'evil.com']) assert.equal(cleanLabel(x), null, String(x));
+});
+
+const KEY = 'a-long-enough-admin-key-123';
+const NEW = { ...REPORT, role: 'new', newRole: 'בריסטה' };
+
+test('an added role: private until approved, one per name, then like any other', async (t) => {
+  const { client, db } = await start(t, { adminKey: KEY });
+  const a = client(); const b = client(); const visitor = client(); const admin = client();
+  const mine = (await a('POST', '/signup', account({ report: NEW }))).body;
+  const { role } = mine.jobs[0];
+  assert.match(role, /^c\d+$/);
+  assert.deepEqual(mine.roles.map((r) => [r.l, r.status]), [['בריסטה', 'pending']]);
+  assert.deepEqual((await visitor('GET', '/me')).body.roles, []);
+  assert.equal((await visitor('GET', `/stats?role=${role}`)).status, 400);
+  assert.equal((await a('GET', `/stats?role=${role}`)).body.enough, false);
+  // The same name, written a little differently, is the same role; a built-in name is the built-in role.
+  assert.equal((await b('POST', '/signup', account({ report: { ...NEW, newRole: 'ברי-סטה ' } }))).body.jobs[0].role, role);
+  assert.equal((await b('POST', '/jobs', { ...NEW, newRole: 'מורה' })).body.jobs[1].role, 'tc');
+  assert.equal((await client()('POST', '/signup', account({ report: { ...REPORT, role } }))).status, 400);
+  assert.equal((await client()('POST', '/signup', account({ report: { ...NEW, newRole: '0521234567' } }))).status, 400);
+
+  assert.equal((await admin('GET', '/admin/overview')).status, 401);
+  assert.equal((await admin('POST', '/admin/login', { key: 'wrong' })).status, 401);
+  assert.equal((await admin('POST', '/admin/login', { key: KEY })).status, 200);
+  assert.deepEqual((await admin('GET', '/admin/overview')).body.roles.map((r) => [r.id, r.jobs]), [[role, 2]]);
+  assert.equal((await admin('POST', `/admin/roles/${role}`, { action: 'approve', group: 'x' })).status, 400);
+  assert.equal((await admin('POST', `/admin/roles/${role}`, { action: 'approve', group: 'משרד, מכירות ושירות' })).status, 200);
+  assert.deepEqual((await visitor('GET', '/me')).body.roles.map((r) => r.l), ['בריסטה']);
+  await fill(db, 12, { role });
+  assert.equal((await visitor('GET', `/stats?role=${role}`)).body.n, 10);
+
+  // Merged away, its reports count for the other role and old links stop.
+  assert.equal((await admin('POST', `/admin/roles/${role}`, { action: 'merge', into: 'cs' })).status, 200);
+  assert.equal((await a('GET', '/me')).body.jobs[0].role, 'cs');
+  assert.equal((await visitor('GET', `/stats?role=${role}`)).status, 400);
+  assert.equal((await visitor('GET', '/stats?role=cs')).body.n, 10);
+  assert.equal((await client()('POST', '/signup', account({ report: NEW }))).body.jobs[0].role, 'cs');
+});
+
+test('odd salaries reach the owner without the account, and can be left out', async (t) => {
+  const { client, db, time } = await start(t, { adminKey: KEY });
+  const c = client(); const admin = client();
+  const acc = account({ report: { ...REPORT, salary: 190000 } });
+  await c('POST', '/signup', acc);
+  await client()('POST', '/signup', account());
+  await admin('POST', '/admin/login', { key: KEY });
+  const { body } = await admin('GET', '/admin/overview');
+  assert.deepEqual(body.odd.map((r) => r.monthly), [190000]);
+  assert.ok(!JSON.stringify(body).includes(acc.handle));
+  assert.equal((await admin('POST', `/admin/reports/${body.odd[0].id}`, { action: 'exclude' })).status, 200);
+  assert.equal((await c('GET', '/me')).body.jobs[0].excluded, true);
+  await fill(db, 30);
+  time.now += 8 * DAY;
+  await c('GET', '/stats?role=be');
+  assert.equal(await count(db, 'published', 'monthly = 190000'), 0);
+  await admin('POST', '/admin/login', { key: KEY }); // the visit of a week ago has ended
+  assert.deepEqual((await admin('GET', '/admin/overview')).body.odd, []);
+  // Updating the salary starts afresh.
+  assert.equal((await c('PUT', `/jobs/${(await c('GET', '/me')).body.jobs[0].id}`, REPORT)).body.jobs[0].excluded, false);
+});
+
+test('mistakes can be reported by anyone, in fixed kinds, and are counted', async (t) => {
+  const { client } = await start(t, { adminKey: KEY });
+  const c = client(); const admin = client();
+  assert.equal((await c('POST', '/flags', { role: 'be', kind: 'high' })).status, 201);
+  assert.equal((await c('POST', '/flags', { role: 'be', kind: 'high' })).status, 201);
+  assert.equal((await c('POST', '/flags', { role: 'be', kind: 'free text' })).status, 400);
+  assert.equal((await c('POST', '/flags', { role: 'c99', kind: 'name' })).status, 400);
+  await admin('POST', '/admin/login', { key: KEY });
+  assert.deepEqual((await admin('GET', '/admin/overview')).body.flags.map((f) => [f.role, f.kind, f.n]), [['be', 'high', 2]]);
+  await admin('POST', '/admin/flags/done', { role: 'be', kind: 'high' });
+  assert.deepEqual((await admin('GET', '/admin/overview')).body.flags, []);
+});
+
+test('the desk is closed without a proper key, after 12 hours, and to guessing', async (t) => {
+  assert.equal((await (await start(t, { adminKey: 'short' })).client()('POST', '/admin/login', { key: 'short' })).status, 404);
+  assert.equal((await (await start(t)).client()('GET', '/admin/overview')).status, 404);
+  const { client, time } = await start(t, { adminKey: KEY });
+  const admin = client();
+  await admin('POST', '/admin/login', { key: KEY });
+  assert.equal((await admin('GET', '/admin/overview')).status, 200);
+  time.now += 13 * 3600 * 1000;
+  assert.equal((await admin('GET', '/admin/overview')).status, 401);
+  assert.equal((await client()('GET', '/admin/overview', undefined, { cookie: `galui_admin=${time.now + 1e6}.forged` })).status, 401);
+  let last;
+  for (let i = 0; i < 9; i += 1) last = await client()('POST', '/admin/login', { key: 'x' });
+  assert.equal(last.status, 429);
 });
