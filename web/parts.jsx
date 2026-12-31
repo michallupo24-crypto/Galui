@@ -134,6 +134,12 @@ export function PasswordInput({ id, value, onChange, autoComplete }) {
   );
 }
 
+export function CopyHandle({ handle, look = 'soft' }) {
+  const [copied, setCopied] = useState('');
+  const copy = async () => { try { await navigator.clipboard.writeText(handle); setCopied(handle); } catch { setCopied('failed'); } };
+  return <button type="button" className={`btn ${look} copy`} onClick={copy}>{copied === handle ? 'הועתק ✓' : copied === 'failed' ? 'לא הועתק' : 'העתקת השם'}</button>;
+}
+
 export function Codes({ codes, handle }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {

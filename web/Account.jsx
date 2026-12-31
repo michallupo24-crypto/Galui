@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { generateCodes, passwordScore, randomHandle } from '../shared/catalog.js';
 import { api, hebrewWord, label, money, monthName, roleStatus } from './lib.js';
-import { Alert, Avatar, Codes, Page, PasswordInput, describe } from './parts.jsx';
+import { Alert, Avatar, Codes, CopyHandle, Page, PasswordInput, describe } from './parts.jsx';
 
 const SCORE = ['לפחות 8 תווים, כולל מספר או סימן.', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
 
@@ -59,6 +59,7 @@ export function CreateAccount({ account, setAccount, onCreate, onBack }) {
             <div key={i}>{i > 0 && <b>.</b>}<span><strong className={`h${i}`}>{p}</strong><small dir="rtl">{i < 2 ? hebrewWord(p) : 'מספר'}</small></span></div>
           ))}</div>
           <button type="button" className="btn dark" onClick={roll}><span aria-hidden="true">↻</span> הגרלה</button>
+          <CopyHandle handle={handle} />
         </section>
         <section className="card tight">
           <input type="text" name="username" autoComplete="username" value={handle} readOnly hidden />
@@ -164,7 +165,7 @@ export function Drawer({ me, maxJobs, onClose, onUpdate, onAdd, onLogout, onLogo
     <dialog className="drawer" ref={ref} aria-label="החשבון שלי" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <div className="drawer-body">
         <div className="row between"><h2 className="h2">החשבון שלי</h2><button type="button" className="round" aria-label="סגירה" onClick={onClose}>✕</button></div>
-        <div className="row"><Avatar handle={me.user.handle} size="medium" /><div><strong className="h3" dir="ltr">{me.user.handle}</strong><div className="small muted">הצטרפות: {monthName(me.user.since)}</div></div></div>
+        <div className="row"><Avatar handle={me.user.handle} size="medium" /><div><strong className="h3" dir="ltr">{me.user.handle}</strong><div className="small muted">הצטרפות: {monthName(me.user.since)}</div></div><CopyHandle handle={me.user.handle} look="white" /></div>
         {me.jobs.map((j) => (
           <section className="card job" key={j.id}>
             <div className="row between"><h3 className="h3">{label('role', j.role)}</h3><span className="tag" dir="ltr">{money(j.monthly)}</span></div>

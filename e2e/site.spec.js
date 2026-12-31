@@ -326,3 +326,14 @@ test('a mistake is reported in one tap', async ({ page }) => {
   await button(page, 'השכר נראה גבוה מדי').click();
   await expect(page.locator('.toast')).toContainText('תודה');
 });
+
+test('the username is copied, before and after signing up', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const handle = await signUp(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^החשבון שלי/ }).click();
+  await button(page, 'העתקת השם').click();
+  await expect(button(page, 'הועתק ✓')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(handle);
+  await healthy(page);
+});

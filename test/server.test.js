@@ -50,7 +50,8 @@ test('visitors get no salary figure', async (t) => {
 });
 
 test('below 10 reports nothing, not even the count; below 20 only the median', () => {
-  assert.deepEqual(combinationStats(rows(9), {}, true), { enough: false, locked: false });
+  assert.deepEqual(combinationStats(rows(4), {}, true), { enough: false, locked: false });
+  assert.equal(combinationStats(rows(9), { sen: 's2' }, true).enough, false);
   const few = combinationStats(rows(19), {}, true);
   assert.deepEqual(Object.keys(few).sort(), ['breakdown', 'enough', 'gender', 'locked', 'med', 'n']);
   assert.ok(combinationStats(rows(20), {}, true).hist);
@@ -300,7 +301,7 @@ test('women and men: medians only, from 10 on each side, never within a filter',
 
 test('/roles counts only roles that may be shown', async (t) => {
   const { client, db } = await start(t);
-  await fill(db, 9); await fill(db, 12, all('tc'));
+  await fill(db, 4); await fill(db, 12, all('tc'));
   for (const role of ['be', 'tc']) await client()('GET', `/stats?role=${role}`);
   assert.deepEqual((await client()('GET', '/roles')).body.counts, { tc: 10 });
 });
@@ -441,4 +442,26 @@ test('the desk is closed without a proper key, after 12 hours, and to guessing',
   let last;
   for (let i = 0; i < 9; i += 1) last = await client()('POST', '/admin/login', { key: 'x' });
   assert.equal(last.status, 429);
+});
+
+test('5 to 9 reports: one rough figure, never the salary of one person', () => {
+  const list = [9000, 14300, 21700, 30100, 60000].map((monthly) => ({ ...REPORT, gender: 'f', monthly }));
+  assert.deepEqual(combinationStats(list, {}, true), { enough: true, locked: false, n: 5, med: 22000, rough: true, breakdown: { sen: [], edu: [], reg: [] }, gender: null });
+  assert.deepEqual(combinationStats(list, {}, false), { enough: true, locked: true, n: 5 });
+  assert.equal(peerFilters(list, REPORT), null);
+});
+
+test('a role opens at 5 reports, and then moves only by a whole batch', async (t) => {
+  const { client, db } = await start(t);
+  const c = client(); await c('POST', '/signup', account({ report: { ...REPORT, role: 'tc' } }));
+  const see = async () => (await c('GET', '/stats?role=be')).body;
+  await fill(db, 4);
+  assert.equal((await see()).enough, false);
+  await fill(db, 1);
+  const opened = await see();
+  assert.equal(opened.med, 28000);
+  await fill(db, 9, { salary: 60000 });
+  assert.deepEqual(await see(), opened);
+  await fill(db, 1, { salary: 60000 });
+  assert.equal((await see()).med, 60000);
 });

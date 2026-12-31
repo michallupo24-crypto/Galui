@@ -1,4 +1,4 @@
-import { DIMS, MIN_BATCH, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS, OPTIONS, band } from '../shared/catalog.js';
+import { DIMS, MIN_BATCH, MIN_DETAIL, MIN_OPEN, MIN_PER_GENDER, MIN_REPORTS, OPTIONS, band } from '../shared/catalog.js';
 
 const round500 = (n) => Math.round(n / 500) * 500;
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -30,16 +30,19 @@ function changes(shown, current) {
   return changed.size + orphans;
 }
 
+/** A role first opens with a few reports; from then on only a whole batch moves its figures. */
+const waits = (shown, current) => changes(shown, current) < (shown.length ? MIN_BATCH : MIN_OPEN);
+
 /** The rows behind one role's public figures, refreshed when a whole batch of jobs has changed. */
 export async function publishedRows(db, role, when) {
   const [shown, current] = await Promise.all([readPublished(db.q, role), readCurrent(db.q, role, when)]);
-  if (changes(shown, current) < MIN_BATCH) return shown;
+  if (waits(shown, current)) return shown;
   return db.tx(async (q) => {
     // One server at a time, and look again: another one may just have done it.
     await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`galui:${role}`]);
     const now = await readPublished(q, role);
     const next = await readCurrent(q, role, when);
-    if (changes(now, next) < MIN_BATCH) return now;
+    if (waits(now, next)) return now;
     await q('DELETE FROM galui.published WHERE role = $1', [role]);
     const ids = next.map((r) => r.report_id);
     await q(`INSERT INTO galui.published (role, job_id, report_id, sen, edu, reg, gender, monthly)
@@ -77,7 +80,7 @@ export function visibleValues(rows, d) {
 }
 
 function mayShow(roleRows, filters) {
-  if (matches(roleRows, filters).length < MIN_REPORTS) return false;
+  if (matches(roleRows, filters).length < (DIMS.some((d) => filters[d]) ? MIN_REPORTS : MIN_OPEN)) return false;
   return DIMS.filter((d) => filters[d]).every((d) =>
     visibleValues(matches(roleRows, { ...filters, [d]: '' }), d).has(filters[d]));
 }
@@ -119,6 +122,15 @@ export function histogram(sorted) {
   return bins.map((b, i) => ({ from: b.from, to: b.to, share: share[i] }));
 }
 
+/**
+ * The one figure of a role with 5 to 9 reports. A median would be one person's own salary,
+ * so this is the average of the middle three, to the nearest ₪1,000.
+ */
+const rough = (sorted) => {
+  const from = Math.floor((sorted.length - 3) / 2);
+  return Math.round(mean(sorted.slice(from, sorted.length - from)) / 1000) * 1000;
+};
+
 /** Medians of women and men in a whole role, or null. Group sizes are not given away. */
 export function genderMedians(rows) {
   const of = (g) => rows.filter((r) => r.gender === g).map((r) => r.monthly).sort((a, b) => a - b);
@@ -138,6 +150,7 @@ export function combinationStats(roleRows, filters, unlocked) {
   if (!unlocked) return { enough: true, locked: true, n: band(n) };
 
   const s = list.map((r) => r.monthly).sort((a, b) => a - b);
+  if (n < MIN_REPORTS) return { enough: true, locked: false, n: band(n), med: rough(s), rough: true, breakdown: { sen: [], edu: [], reg: [] }, gender: null };
   // Averages of a fifth of the reports (3 at least) instead of a single person's min / max.
   const edge = Math.max(3, Math.round(n / 5));
   // Detail describes whole roles only. Of a filtered group just the median is given: figures of one

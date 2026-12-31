@@ -270,7 +270,7 @@ h1 { font: 400 clamp(44px, 7vw, 92px)/1 var(--display); letter-spacing: -.02em; 
   .join .btn { width: 100%; }
   .rank { grid-template-columns: minmax(0, 1fr) auto; } .rank .meter { grid-row: 2; grid-column: 1 / -1; height: 14px; }
   .pile-wrap .floor span:nth-child(even) { display: none; }
-  .handle { min-width: 100%; order: 3; justify-content: center; } .handle-card { justify-content: space-between; } .handle > div { font-size: 18px; }
+  .handle { min-width: 100%; order: 3; justify-content: center; } .handle-card { justify-content: space-between; } .handle-card .copy { order: 4; margin: 0 auto; } .handle > div { font-size: 18px; }
   .card { padding: 20px 18px; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0s !important; transition-delay: 0s !important; animation: none !important; } }

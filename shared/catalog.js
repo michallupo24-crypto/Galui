@@ -117,11 +117,12 @@ export const DIMS = ['sen', 'edu', 'reg'];
 // Words for random handles: [latin, hebrew].
 export const WORDS = [['sulam', 'סולם'], ['tapuz', 'תפוז'], ['gezer', 'גזר'], ['kova', 'כובע'], ['dag', 'דג'], ['anan', 'ענן'], ['tsipor', 'ציפור'], ['sus', 'סוס'], ['chatul', 'חתול'], ['ner', 'נר'], ['yareach', 'ירח'], ['shemesh', 'שמש'], ['zayit', 'זית'], ['rimon', 'רימון'], ['tamar', 'תמר'], ['gal', 'גל'], ['sela', 'סלע'], ['kinor', 'כינור'], ['tof', 'תוף'], ['kadur', 'כדור'], ['sefer', 'ספר'], ['agas', 'אגס'], ['tsav', 'צב'], ['nahar', 'נהר'], ['pil', 'פיל'], ['dvash', 'דבש'], ['shaked', 'שקד']];
 
-export const MIN_REPORTS = 10; // below this nothing is shown
+export const MIN_OPEN = 5; // a whole role opens here, with one rough figure
+export const MIN_REPORTS = 10; // below this no median, and no filtered group at all
 export const MIN_DETAIL = 20; // below this only the median: five figures about ten people would give them all away
 /** Exact counts are never shown: 163 reports are "100+". */
-export const band = (n) => [1000, 500, 200, 100, 50, 20, 10].find((b) => n >= b) ?? 0;
-export const MIN_BATCH = 10; // figures of a role change only when at least this many jobs changed
+export const band = (n) => [1000, 500, 200, 100, 50, 20, 10, 5].find((b) => n >= b) ?? 0;
+export const MIN_BATCH = 10; // figures of a role change only when at least this many jobs changed, once it has opened
 export const MAX_JOBS = 3;
 export const HOURS_PER_MONTH = 182;
 export const MONTHLY_MIN = 3000;

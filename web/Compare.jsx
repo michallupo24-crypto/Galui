@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MIN_REPORTS, SEN } from '../shared/catalog.js';
+import { MIN_OPEN, SEN } from '../shared/catalog.js';
 import { fetchStats, label, money } from './lib.js';
 import { OFFICIAL, officialScope, officialSource } from './official.js';
 import { Alert, Page, RoleTray } from './parts.jsx';
@@ -64,9 +64,9 @@ export default function Compare({ roles, setRoles, member, onContribute }) {
           return (
             <section className="lane" key={role}>
               <div className="lane-name"><h2>{label('role', role)}</h2>
-                <p>{!s ? 'טוען…' : !s.enough ? `עוד אין ${MIN_REPORTS} דיווחים שאפשר להציג` : s.locked ? `${s.n}+ דיווחים, נעולים` : `${s.n}+ דיווחים${s.q1 ? `, מחציתם בין ${money(s.q1)} ל-${money(s.q3)}` : ''}`}</p></div>
+                <p>{!s ? 'טוען…' : !s.enough ? `עוד אין ${MIN_OPEN} דיווחים שאפשר להציג` : s.locked ? `${s.n}+ דיווחים, נעולים` : `${s.n}+ דיווחים${s.rough ? ', הערכה' : ''}${s.q1 ? `, מחציתם בין ${money(s.q1)} ל-${money(s.q3)}` : ''}`}</p></div>
               {byReports ? (
-                <div className="lane-line tall" dir="ltr" role="img" aria-label={`חציון ${money(s.med)}`}>
+                <div className="lane-line tall" dir="ltr" role="img" aria-label={`${s.rough ? 'בערך' : 'חציון'} ${money(s.med)}`}>
                   {s.q1 && <u style={{ left: `${pct(s.q1)}%`, width: `${Math.max(1, pct(s.q3) - pct(s.q1))}%` }} />}
                   <i className="ball" style={{ left: `clamp(62px, ${pct(s.med)}%, 100% - 62px)`, '--blink': `${i * 1.7}s` }} /><b style={{ left: `clamp(62px, ${pct(s.med)}%, 100% - 62px)` }}>{money(s.med)}</b>
                 </div>

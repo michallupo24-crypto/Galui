@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DIMS, FLAG_KINDS, MIN_DETAIL, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
+import { DIMS, FLAG_KINDS, MIN_DETAIL, MIN_OPEN, MIN_PER_GENDER, MIN_REPORTS } from '../shared/catalog.js';
 import Chart from './Chart.jsx';
 import Pile from './Pile.jsx';
 import { DIM_LABEL, api, fetchStats, label, money, roleStatus, rounded, useCountUp, useWidth } from './lib.js';
@@ -116,7 +116,7 @@ function Closed({ demo, s, shown, pick, mine, member, onContribute }) {
     <>
       <div className="read">
         <div><p className="who big">{text}</p>
-          <p className="note">{s.enough ? 'מוסיפים את השכר שלך, והם נפתחים.' : `מציגים רק כשיש לפחות ${MIN_REPORTS} דיווחים תואמים, ואי אפשר להסיק מהם על קבוצה קטנה יותר.${o ? ` בינתיים, ה${o.med ? 'חציון' : 'ממוצע'} הרשמי מ-${o.year}.` : ''}`}{mine?.pending && ' הדיווח שלך נשמר וייכנס לנתונים יחד עם עוד דיווחים.'}</p></div>
+          <p className="note">{s.enough ? 'מוסיפים את השכר שלך, והם נפתחים.' : `מציגים רק כשיש לפחות ${active.length ? MIN_REPORTS : MIN_OPEN} דיווחים תואמים, ואי אפשר להסיק מהם על קבוצה קטנה יותר.${o ? ` בינתיים, ה${o.med ? 'חציון' : 'ממוצע'} הרשמי מ-${o.year}.` : ''}`}{mine?.pending && ' הדיווח שלך נשמר וייכנס לנתונים יחד עם עוד דיווחים.'}</p></div>
         <div className="figure" dir="ltr"><i>₪</i>{o ? (o.med ?? o.avg).toLocaleString('he-IL') : '??,???'}</div>
       </div>
       <Heap n={s.enough ? s.n : 3} asleep />
@@ -140,7 +140,7 @@ function Alone({ role, mine, pick }) {
     <>
       <div className="read">
         <div><p className="who big">{!o ? 'הדיווח הראשון שלך נשמר' : gap === 0 ? 'בדיוק הנתון הרשמי' : <>{gap > 0 ? 'גבוה' : 'נמוך'} ב-<span className="hot" dir="ltr">{money(Math.abs(gap))}</span> מה{o.med ? 'חציון' : 'ממוצע'} הרשמי</>}</p>
-          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. הוא ישן יותר ומתאר אוכלוסייה אחרת, ולכן ההשוואה מקורבת. `}{{ pending: 'המקצוע מחכה לאישור, ואחריו יופיע גם לאחרים. ', rejected: 'המקצוע לא אושר. אפשר לעדכן את הדיווח ולבחור מקצוע אחר. ' }[roleStatus(role)]}{roleStatus(role) !== 'rejected' && `כשיצטברו ${MIN_REPORTS} דיווחים בתפקיד הזה, הם ייפתחו כאן.`}</p></div>
+          <p className="note">{o && `${o.med ? 'חציון' : 'ממוצע'} של ${money(real)}, ${o.title}, ${o.year}. ${officialScope(o)}. הוא ישן יותר ומתאר אוכלוסייה אחרת, ולכן ההשוואה מקורבת. `}{{ pending: 'המקצוע מחכה לאישור, ואחריו יופיע גם לאחרים. ', rejected: 'המקצוע לא אושר. אפשר לעדכן את הדיווח ולבחור מקצוע אחר. ' }[roleStatus(role)]}{roleStatus(role) !== 'rejected' && `כשיצטברו ${MIN_OPEN} דיווחים בתפקיד הזה, הם ייפתחו כאן.`}</p></div>
         <div className="figure" dir="ltr"><i>₪</i>{mine.monthly.toLocaleString('he-IL')}</div>
       </div>
       {o?.src === 'cbs' && <Pile classOf={(j) => (j.id === (role === 'fe' ? 'be' : role) ? '' : 'dim')} hero={{ value: mine.monthly, mood: 'glad' }} />}
@@ -175,14 +175,14 @@ function Results({ demo, s, base, shown, mine, stat, setStat }) {
   const target = official ? o.med ?? o.avg : s[key];
   const value = useCountUp(target);
   const officialName = o && (o.med ? 'חציון רשמי' : 'ממוצע רשמי');
-  const name = official ? officialName : STATS[key][0];
-  const note = official ? `${o.title}, ${o.year}. ${officialScope(o)}.` : `${STATS[key][1](s.n)}.`;
-  const choices = [...Object.entries(STATS).filter(([k]) => detailed || k === 'med').map(([k, [l]]) => [k, l]), ...(o ? [['off', officialName]] : [])];
+  const name = official ? officialName : s.rough ? 'הערכה' : STATS[key][0];
+  const note = official ? `${o.title}, ${o.year}. ${officialScope(o)}.` : s.rough ? 'ממוצע שלושת הדיווחים האמצעיים, מעוגל לאלף הקרוב.' : `${STATS[key][1](s.n)}.`;
+  const choices = [...Object.entries(STATS).filter(([k]) => detailed || k === 'med').map(([k, [l]]) => [k, s.rough ? 'הערכה' : l]), ...(o ? [['off', officialName]] : [])];
   return (
     <>
       <div className="read">
         <div>
-          <p className="who">{detailed ? <>כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></> : group ? <>החציון של כל התפקיד: <span dir="ltr">{money(base.med)}</span></> : `מתחת ל-${MIN_DETAIL} דיווחים מציגים רק חציון, כדי שאף אחד לא ייחשף.`}</p>
+          <p className="who">{detailed ? <>כחצי מהמדווחים מרוויחים בין <span dir="ltr">{money(s.q1)}</span> ל-<span dir="ltr">{money(s.q3)}</span></> : group ? <>החציון של כל התפקיד: <span dir="ltr">{money(base.med)}</span></> : s.rough ? `מתחת ל-${MIN_REPORTS} דיווחים מציגים רק הערכה, כדי שאף אחד לא ייחשף.` : `מתחת ל-${MIN_DETAIL} דיווחים מציגים רק חציון, כדי שאף אחד לא ייחשף.`}</p>
           <p className="note">{note}{!official && ` ${s.n}+ דיווחים${demo ? ' לדוגמה' : ''}, בלי התאמה למשרה חלקית.`}{mine && detailed && <strong> השכר שלך {standing(s.hist, mine.monthly)}.</strong>}</p>
           <div className="stats" role="group" aria-label="מה מציגים">{choices.map(([k, l]) => <button type="button" key={k} aria-pressed={k === (official ? 'off' : key)} onClick={() => setStat(k)}>{l}</button>)}</div>
         </div>

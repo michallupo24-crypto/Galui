@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { randomBytes, randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  CODE_COUNT, CODE_RE, DIMS, FLAG_KINDS, GENDERS, MAX_JOBS, MIN_REPORTS, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, band, isHandle, passwordScore, toMonthly,
+  CODE_COUNT, CODE_RE, DIMS, FLAG_KINDS, GENDERS, MAX_JOBS, MIN_OPEN, MONTHLY_MAX, MONTHLY_MIN, OPTIONS, band, isHandle, passwordScore, toMonthly,
 } from '../shared/catalog.js';
 import { adminRouter } from './admin.js';
 import { isLive, resolveRole, visibleRoles } from './roles.js';
@@ -147,7 +147,7 @@ export function createApp({ db, demo = false, secureCookies = false, trustProxy 
   // Roughly how many reports each role has; roles below the minimum are left out.
   api.get('/roles', async (req, res) => {
     limitReads(req);
-    const rows = await db.q('SELECT role, COUNT(*)::int AS n FROM galui.published GROUP BY role HAVING COUNT(*) >= $1', [MIN_REPORTS]);
+    const rows = await db.q('SELECT role, COUNT(*)::int AS n FROM galui.published GROUP BY role HAVING COUNT(*) >= $1', [MIN_OPEN]);
     res.json({ counts: Object.fromEntries(rows.map((r) => [r.role, band(r.n)])) });
   });
 
